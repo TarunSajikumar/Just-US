@@ -47,6 +47,19 @@ export const updateProfilePicture = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ message: "User not found" });
     }
 
+    // Emit socket event to partner so UI updates instantly
+    try {
+      const io = getIO();
+      if (io && user && user.partner_id) {
+        io.to(user.partner_id.toString()).emit("profile_updated", {
+          userId: user._id.toString(),
+          profile_picture: user.profile_picture,
+        });
+      }
+    } catch (emitErr) {
+      console.error("Failed to emit profile_updated socket event:", emitErr);
+    }
+
     return res.json({
       success: true,
       profile_picture: user.profile_picture,
