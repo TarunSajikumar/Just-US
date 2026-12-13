@@ -76,11 +76,18 @@ export const ChatInput = ({
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity style={styles.outsideIconBtn} onPress={onSendMedia} disabled={isSendingMedia}>
+      <TouchableOpacity
+        style={styles.outsideIconBtn}
+        onPress={onSendMedia}
+        disabled={isSendingMedia}
+        activeOpacity={0.7}
+      >
         {isSendingMedia ? (
           <ActivityIndicator size="small" color="#FF2D55" />
         ) : (
-          <FontAwesome name="image" size={20} color="#aaaaaa" />
+          <View style={styles.gallerySquareBtn}>
+            <FontAwesome name="image" size={17} color="#cccccc" />
+          </View>
         )}
       </TouchableOpacity>
 
@@ -127,7 +134,7 @@ export const ChatInput = ({
         voiceRecorder
       ) : (
         <TouchableOpacity style={styles.outsideIconBtn}>
-          <FontAwesome name="microphone" size={20} color="#FF2D55" />
+          <FontAwesome name="microphone" size={22} color="#FF2D55" />
         </TouchableOpacity>
       )}
     </View>
@@ -145,9 +152,19 @@ const styles = StyleSheet.create({
     borderTopColor: '#1A1A1A',
   },
   outsideIconBtn: {
-    padding: 8,
+    padding: 4,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  gallerySquareBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+    borderWidth: 1.2,
+    borderColor: '#666666',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#111111',
   },
   inputCapsule: {
     flex: 1,

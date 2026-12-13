@@ -1685,7 +1685,11 @@ export default function CoupleHomeScreen({ navigation }: any) {
                     style={styles.avatarGlow}
                   >
                     <View style={styles.avatarCircle}>
-                      <Text style={styles.avatarInitials}>{userInitials}</Text>
+                      {user?.profile_picture ? (
+                        <Image source={{ uri: user.profile_picture }} style={styles.avatarImg} />
+                      ) : (
+                        <Text style={styles.avatarInitials}>{userInitials}</Text>
+                      )}
                     </View>
                   </LinearGradient>
                   <Text style={styles.avatarName}>{user?.name?.split(' ')[0] || 'You'}</Text>
@@ -1705,7 +1709,11 @@ export default function CoupleHomeScreen({ navigation }: any) {
                     style={styles.avatarGlow}
                   >
                     <View style={styles.avatarCircle}>
-                      <Text style={styles.avatarInitials}>{partnerInitials}</Text>
+                      {partner?.profile_picture ? (
+                        <Image source={{ uri: partner.profile_picture }} style={styles.avatarImg} />
+                      ) : (
+                        <Text style={styles.avatarInitials}>{partnerInitials}</Text>
+                      )}
                     </View>
                   </LinearGradient>
                   <Text style={styles.avatarName}>{displayName?.split(' ')[0] || 'Partner'}</Text>
@@ -2955,6 +2963,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 8,
     elevation: 5,
+  },
+  avatarImg: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
   },
   avatarInitials: {
     fontSize: 22,

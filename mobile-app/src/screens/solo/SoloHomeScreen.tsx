@@ -10,6 +10,7 @@ import {
   Share,
   Dimensions,
   RefreshControl,
+  Image,
 } from 'react-native';
 import { COLORS } from '../../theme/colors';
 import { SPACING } from '../../theme/spacing';
@@ -274,9 +275,13 @@ export default function SoloHomeScreen({ navigation }: any) {
           onPress={() => navigation?.navigate('Profile')}
           activeOpacity={0.7}
         >
-          <Text style={styles.avatarInitial}>
-            {displayName.charAt(0).toUpperCase()}
-          </Text>
+          {user?.profile_picture ? (
+            <Image source={{ uri: user.profile_picture }} style={styles.avatarImg} />
+          ) : (
+            <Text style={styles.avatarInitial}>
+              {displayName.charAt(0).toUpperCase()}
+            </Text>
+          )}
         </TouchableOpacity>
       </View>
 
@@ -484,6 +489,12 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
   },
   avatarInitial: {
     color: '#fff',

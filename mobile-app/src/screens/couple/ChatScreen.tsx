@@ -90,9 +90,23 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
 
   const startRecording = async () => {
     try {
-      const permission = await Audio.requestPermissionsAsync();
-      if (!permission.granted) {
-        Toast.show({ type: 'error', text1: 'Microphone permission required' });
+      const { status: existingStatus } = await Audio.getPermissionsAsync();
+      let finalStatus = existingStatus;
+
+      if (existingStatus !== 'granted') {
+        const { status } = await Audio.requestPermissionsAsync();
+        finalStatus = status;
+      }
+
+      if (finalStatus !== 'granted') {
+        Alert.alert(
+          'Microphone Permission Required 🎙️',
+          'JustUs requires microphone access so you can record and send voice notes to your partner.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
         return;
       }
 
@@ -101,10 +115,10 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
         playsInSilentModeIOS: true,
       });
 
-      const { recording } = await Audio.Recording.createAsync(
+      const { recording: newRecording } = await Audio.Recording.createAsync(
         Audio.RecordingOptionsPresets.HIGH_QUALITY
       );
-      setRecording(recording);
+      setRecording(newRecording);
       setIsRecording(true);
       setRecordingDuration(0);
 
@@ -119,7 +133,7 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
     }
   };
 
-  const stopRecording = async () => {
+  const stopAndSendRecording = async () => {
     if (!recording) return;
 
     setIsRecording(false);
@@ -135,18 +149,17 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
       const duration = recordingDuration;
 
       if (uri && duration >= 1) {
-        // Save to local cache
         const fileName = `voice_${Date.now()}.m4a`;
         const destination = `${(FileSystem as any).cacheDirectory}${fileName}`;
         await FileSystem.copyAsync({ from: uri, to: destination });
 
         onSendVoice(destination, duration);
       } else {
-        Toast.show({ type: 'error', text1: 'Recording too short (min 1s)' });
+        Toast.show({ type: 'error', text1: 'Voice message too short (min 1s)' });
       }
     } catch (err) {
       console.error('Failed to stop recording:', err);
-      Toast.show({ type: 'error', text1: 'Failed to save recording' });
+      Toast.show({ type: 'error', text1: 'Failed to send voice message' });
     } finally {
       setIsProcessing(false);
       setRecording(null);
@@ -181,14 +194,14 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
     return (
       <Animated.View entering={SlideInDown} exiting={SlideOutDown} style={styles.recordingContainer}>
         <TouchableOpacity onPress={cancelRecording} style={styles.recordingCancel}>
-          <FontAwesome name="times-circle" size={24} color="#ff4444" />
+          <FontAwesome name="trash" size={18} color="#ff4444" />
         </TouchableOpacity>
         <View style={styles.recordingIndicator}>
           <View style={styles.recordingPulse} />
           <Text style={styles.recordingTime}>{formatTime(recordingDuration)}</Text>
         </View>
-        <TouchableOpacity onPress={stopRecording} style={styles.recordingStop}>
-          <FontAwesome name="stop-circle" size={32} color="#ff4444" />
+        <TouchableOpacity onPress={stopAndSendRecording} style={styles.recordingStop}>
+          <FontAwesome name="paper-plane" size={16} color="#ffffff" />
         </TouchableOpacity>
       </Animated.View>
     );
@@ -196,16 +209,15 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
 
   return (
     <TouchableOpacity
-      onPressIn={startRecording}
-      onLongPress={startRecording}
-      delayLongPress={200}
+      onPress={startRecording}
       style={styles.voiceButton}
       disabled={isProcessing}
+      activeOpacity={0.7}
     >
       {isProcessing ? (
         <ActivityIndicator size="small" color={COLORS.primary} />
       ) : (
-        <Ionicons name="mic" size={24} color={COLORS.primary} />
+        <FontAwesome name="microphone" size={22} color={COLORS.primary} />
       )}
     </TouchableOpacity>
   );
@@ -751,15 +763,66 @@ export default function ChatScreen({ navigation }: any) {
   }, [partnerId]);
 
   // ─── Send Media / Document ─────────────────────────────────────────────────
-  const handleSendMedia = useCallback(() => {
-    Alert.alert('Send Attachment', 'Choose media type', [
-      { text: 'Take Photo 📷', onPress: () => captureCameraPhoto() },
-      { text: 'Photo Gallery 🖼️', onPress: () => pickMedia('photo') },
-      { text: 'Video 🎥', onPress: () => pickMedia('video') },
-      { text: 'Document 📄', onPress: () => pickDocument() },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }, [isViewOnceMode]);
+  const handleSendMedia = useCallback(async () => {
+    try {
+      const { status: existingStatus } = await ImagePicker.getMediaLibraryPermissionsAsync();
+      let finalStatus = existingStatus;
+
+      if (existingStatus !== 'granted') {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        finalStatus = status;
+      }
+
+      if (finalStatus !== 'granted') {
+        Alert.alert(
+          'Gallery Permission Needed 🖼️',
+          'JustUs needs permission to access your photo gallery so you can send photos in chat.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+        return;
+      }
+
+      // Permission is granted! Open device gallery directly
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: false,
+        quality: 0.8,
+        allowsMultipleSelection: true,
+        selectionLimit: MAX_SELECTION,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0 && partnerId) {
+        setIsSendingMedia(true);
+        try {
+          for (const asset of result.assets) {
+            const mediaMessage = await messageService.sendMedia(
+              partnerId,
+              asset.uri,
+              'photo',
+              isViewOnceMode
+            );
+            if (isMounted.current) {
+              setMessages((prev) => [...prev, mediaMessage]);
+              socketService.sendMedia(partnerId, mediaMessage);
+            }
+          }
+          if (isViewOnceMode) setIsViewOnceMode(false);
+          setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+        } catch (error) {
+          Toast.show({ type: 'error', text1: 'Failed to send photo' });
+        } finally {
+          if (isMounted.current) {
+            setIsSendingMedia(false);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Gallery picker error:', error);
+    }
+  }, [partnerId, isViewOnceMode]);
 
   const captureCameraPhoto = async () => {
     const permission = await ImagePicker.requestCameraPermissionsAsync();

@@ -244,7 +244,8 @@ export default function SettingsScreen({ navigation }: any) {
         result = await ImagePicker.launchCameraAsync({
           allowsEditing: true,
           aspect: [1, 1],
-          quality: 0.8,
+          quality: 0.7,
+          base64: true,
         });
       } else {
         const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -256,12 +257,17 @@ export default function SettingsScreen({ navigation }: any) {
           mediaTypes: ImagePicker.MediaTypeOptions.Images,
           allowsEditing: true,
           aspect: [1, 1],
-          quality: 0.8,
+          quality: 0.7,
+          base64: true,
         });
       }
 
       if (!result.canceled && result.assets && result.assets[0]) {
-        const imageUri = result.assets[0].uri;
+        const asset = result.assets[0];
+        const imageUri = asset.base64
+          ? `data:image/jpeg;base64,${asset.base64}`
+          : asset.uri;
+
         await userService.updateProfilePicture(imageUri);
         updateUserProfilePicture(imageUri);
         Toast.show({ type: 'success', text1: 'Profile Picture Updated! 📸' });
@@ -421,9 +427,176 @@ export default function SettingsScreen({ navigation }: any) {
     }
   }, [fetchCoupleSettings, fetchQuickMessages]);
 
-  const handleChangePassword = useCallback(() => {
-    navigation.navigate('ChangePassword');
-  }, [navigation]);
+  // ===== CHANGE PASSWORD MODAL STATES & HANDLERS =====
+  const [isChangePassModalVisible, setIsChangePassModalVisible] = useState(false);
+  const [changePassStep, setChangePassStep] = useState<'otp' | 'password'>('otp');
+  const [changePassOtp, setChangePassOtp] = useState('');
+  const [changePassNew, setChangePassNew] = useState('');
+  const [changePassConfirm, setChangePassConfirm] = useState('');
+  const [isSendingChangePassOtp, setIsSendingChangePassOtp] = useState(false);
+  const [isVerifyingChangePassOtp, setIsVerifyingChangePassOtp] = useState(false);
+  const [isSavingNewPassword, setIsSavingNewPassword] = useState(false);
+
+  // ===== TWO-FACTOR AUTHENTICATION (2FA) STATES & HANDLERS =====
+  const [is2FAModalVisible, setIs2FAModalVisible] = useState(false);
+  const [twoFactorMethod, setTwoFactorMethod] = useState<'email' | 'whatsapp'>('email');
+  const [twoFactorStep, setTwoFactorStep] = useState<'select' | 'otp'>('select');
+  const [twoFactorOtp, setTwoFactorOtp] = useState('');
+  const [isSending2FAOtp, setIsSending2FAOtp] = useState(false);
+  const [isVerifying2FAOtp, setIsVerifying2FAOtp] = useState(false);
+
+  const openChangePasswordModal = useCallback(async () => {
+    const emailToUse = user?.email;
+    if (!emailToUse) {
+      Toast.show({ type: 'error', text1: 'Email required to change password' });
+      return;
+    }
+
+    setIsSendingChangePassOtp(true);
+    try {
+      await authService.forgotPassword(emailToUse);
+      setChangePassStep('otp');
+      setChangePassOtp('');
+      setChangePassNew('');
+      setChangePassConfirm('');
+      setIsChangePassModalVisible(true);
+      Toast.show({
+        type: 'info',
+        text1: 'Verification Code Sent 🔑',
+        text2: `OTP sent to ${emailToUse}`,
+      });
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Failed to send OTP',
+        text2: err?.response?.data?.message || 'Please try again',
+      });
+    } finally {
+      setIsSendingChangePassOtp(false);
+    }
+  }, [user?.email]);
+
+  const handleVerifyChangePassOtp = async () => {
+    if (!changePassOtp || changePassOtp.length < 6) {
+      Toast.show({ type: 'error', text1: 'Please enter complete 6-digit OTP' });
+      return;
+    }
+
+    setIsVerifyingChangePassOtp(true);
+    try {
+      await authService.verifyResetOtp(user.email, changePassOtp.trim());
+      setChangePassStep('password');
+      Toast.show({ type: 'success', text1: 'OTP Verified ✓', text2: 'Please set your new password' });
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Invalid OTP',
+        text2: err?.response?.data?.message || 'Please check code and try again',
+      });
+    } finally {
+      setIsVerifyingChangePassOtp(false);
+    }
+  };
+
+  const handleSaveNewPasswordSubmit = async () => {
+    if (!changePassNew || changePassNew.length < 8) {
+      Toast.show({ type: 'error', text1: 'Password must be at least 8 characters' });
+      return;
+    }
+    if (changePassNew !== changePassConfirm) {
+      Toast.show({ type: 'error', text1: 'Passwords do not match' });
+      return;
+    }
+
+    setIsSavingNewPassword(true);
+    try {
+      await authService.resetPassword({
+        email: user.email,
+        newPassword: changePassNew,
+      });
+      setIsChangePassModalVisible(false);
+      Toast.show({ type: 'success', text1: 'Password Changed Successfully! 🔐' });
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Failed to change password',
+        text2: err?.response?.data?.message || 'Please try again',
+      });
+    } finally {
+      setIsSavingNewPassword(false);
+    }
+  };
+
+  const open2FAModal = useCallback(() => {
+    setTwoFactorStep('select');
+    setTwoFactorOtp('');
+    setTwoFactorMethod('email');
+    setIs2FAModalVisible(true);
+  }, []);
+
+  const handleSend2FAOtp = async () => {
+    setIsSending2FAOtp(true);
+    try {
+      const res = await api.post('/auth/send-2fa-otp', { method: twoFactorMethod });
+      setTwoFactorStep('otp');
+      Toast.show({
+        type: 'success',
+        text1: '2FA Code Sent! 🔐',
+        text2: res.data?.message || `Verification code sent via ${twoFactorMethod.toUpperCase()}`,
+      });
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Failed to send 2FA code',
+        text2: err?.response?.data?.message || 'Please try again',
+      });
+    } finally {
+      setIsSending2FAOtp(false);
+    }
+  };
+
+  const handleVerify2FAOtpSubmit = async () => {
+    if (!twoFactorOtp || twoFactorOtp.length < 6) {
+      Toast.show({ type: 'error', text1: 'Please enter 6-digit OTP' });
+      return;
+    }
+
+    setIsVerifying2FAOtp(true);
+    try {
+      const res = await api.post('/auth/verify-2fa-otp', {
+        otp: twoFactorOtp.trim(),
+        method: twoFactorMethod,
+      });
+
+      if (res.data?.success) {
+        setUser({ ...user, is2FAEnabled: true, twoFactorMethod });
+        setIs2FAModalVisible(false);
+        Toast.show({
+          type: 'success',
+          text1: 'Two-Factor Authentication Enabled! 🛡️',
+        });
+      }
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: '2FA Verification Failed',
+        text2: err?.response?.data?.message || 'Invalid or expired code',
+      });
+    } finally {
+      setIsVerifying2FAOtp(false);
+    }
+  };
+
+  const handleDisable2FA = async () => {
+    try {
+      await api.post('/auth/toggle-2fa', { enabled: false });
+      setUser({ ...user, is2FAEnabled: false });
+      setIs2FAModalVisible(false);
+      Toast.show({ type: 'info', text1: '2FA Disabled' });
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'Failed to disable 2FA' });
+    }
+  };
 
   const handlePrivacyPolicy = useCallback(() => {
     Linking.openURL('https://justus.app/privacy').catch(() =>
@@ -1020,8 +1193,13 @@ export default function SettingsScreen({ navigation }: any) {
 
         <Text style={styles.sectionTitle}>SECURITY</Text>
         <View style={styles.section}>
-          <SettingItem icon="lock" label="Change Password" onPress={handleChangePassword} />
-          <SettingItem icon="mobile" label="Two-Factor Authentication" onPress={() => {}} isLast />
+          <SettingItem icon="lock" label="Change Password" onPress={openChangePasswordModal} />
+          <SettingItem
+            icon="mobile"
+            label={user?.is2FAEnabled ? "Two-Factor Authentication (Active ✓)" : "Two-Factor Authentication"}
+            onPress={open2FAModal}
+            isLast
+          />
         </View>
 
         <Text style={styles.sectionTitle}>ABOUT</Text>
@@ -1166,6 +1344,217 @@ export default function SettingsScreen({ navigation }: any) {
           }
         }}
       />
+
+      {/* ─── Change Password Modal ─────────────────────────── */}
+      <Modal
+        visible={isChangePassModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setIsChangePassModalVisible(false)}
+      >
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Change Password 🔐</Text>
+            <Text style={styles.modalSubtitle}>
+              {changePassStep === 'otp'
+                ? `Enter the 6-digit OTP sent to your email (${user?.email || 'account email'})`
+                : 'Set your new account password'}
+            </Text>
+
+            {changePassStep === 'otp' ? (
+              <>
+                <TextInput
+                  style={styles.modalInput}
+                  value={changePassOtp}
+                  onChangeText={setChangePassOtp}
+                  placeholder="Enter 6-digit OTP"
+                  placeholderTextColor="#777"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                />
+                <View style={[styles.modalButtons, { marginTop: 20 }]}>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.cancelButton]}
+                    onPress={() => setIsChangePassModalVisible(false)}
+                  >
+                    <Text style={styles.cancelButtonText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.saveButton, isVerifyingChangePassOtp && styles.disabledButton]}
+                    onPress={handleVerifyChangePassOtp}
+                    disabled={isVerifyingChangePassOtp}
+                  >
+                    {isVerifyingChangePassOtp ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={styles.saveButtonText}>Verify OTP</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <>
+                <TextInput
+                  style={[styles.modalInput, { marginBottom: 12 }]}
+                  value={changePassNew}
+                  onChangeText={setChangePassNew}
+                  placeholder="New Password (min 8 chars)"
+                  placeholderTextColor="#777"
+                  secureTextEntry
+                />
+                <TextInput
+                  style={styles.modalInput}
+                  value={changePassConfirm}
+                  onChangeText={setChangePassConfirm}
+                  placeholder="Confirm New Password"
+                  placeholderTextColor="#777"
+                  secureTextEntry
+                />
+                <View style={[styles.modalButtons, { marginTop: 20 }]}>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.cancelButton]}
+                    onPress={() => setIsChangePassModalVisible(false)}
+                  >
+                    <Text style={styles.cancelButtonText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.saveButton, isSavingNewPassword && styles.disabledButton]}
+                    onPress={handleSaveNewPasswordSubmit}
+                    disabled={isSavingNewPassword}
+                  >
+                    {isSavingNewPassword ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={styles.saveButtonText}>Save Password</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ─── Two-Factor Authentication Modal ────────────────────── */}
+      <Modal
+        visible={is2FAModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setIs2FAModalVisible(false)}
+      >
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Two-Factor Authentication 🛡️</Text>
+            <Text style={styles.modalSubtitle}>
+              {user?.is2FAEnabled
+                ? '2FA is currently ENABLED on your account'
+                : twoFactorStep === 'select'
+                ? 'Choose how to receive 2FA security verification codes'
+                : `Enter the 6-digit code sent via ${twoFactorMethod.toUpperCase()}`}
+            </Text>
+
+            {user?.is2FAEnabled ? (
+              <View style={{ gap: 16 }}>
+                <View style={styles.statusBadge2FA}>
+                  <FontAwesome name="check-circle" size={18} color="#4CAF50" />
+                  <Text style={styles.statusText2FA}>2FA Protection Active ({user?.twoFactorMethod?.toUpperCase() || 'EMAIL'})</Text>
+                </View>
+                <View style={styles.modalButtons}>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.cancelButton]}
+                    onPress={() => setIs2FAModalVisible(false)}
+                  >
+                    <Text style={styles.cancelButtonText}>Close</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalButton, { backgroundColor: '#FF4444' }]}
+                    onPress={handleDisable2FA}
+                  >
+                    <Text style={styles.saveButtonText}>Disable 2FA</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : twoFactorStep === 'select' ? (
+              <View style={{ gap: 14 }}>
+                <TouchableOpacity
+                  style={[styles.channelCard, twoFactorMethod === 'email' && styles.channelCardActive]}
+                  onPress={() => setTwoFactorMethod('email')}
+                >
+                  <FontAwesome name="envelope-o" size={20} color={twoFactorMethod === 'email' ? COLORS.primary : '#888'} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.channelTitle}>Email Verification</Text>
+                    <Text style={styles.channelDesc}>{user?.email || 'Registered Email'}</Text>
+                  </View>
+                  {twoFactorMethod === 'email' && <FontAwesome name="check-circle" size={18} color={COLORS.primary} />}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.channelCard, twoFactorMethod === 'whatsapp' && styles.channelCardActive]}
+                  onPress={() => setTwoFactorMethod('whatsapp')}
+                >
+                  <FontAwesome name="whatsapp" size={20} color={twoFactorMethod === 'whatsapp' ? '#25D366' : '#888'} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.channelTitle}>WhatsApp / SMS Verification</Text>
+                    <Text style={styles.channelDesc}>{user?.phone || 'Registered Phone Number'}</Text>
+                  </View>
+                  {twoFactorMethod === 'whatsapp' && <FontAwesome name="check-circle" size={18} color="#25D366" />}
+                </TouchableOpacity>
+
+                <View style={[styles.modalButtons, { marginTop: 10 }]}>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.cancelButton]}
+                    onPress={() => setIs2FAModalVisible(false)}
+                  >
+                    <Text style={styles.cancelButtonText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.saveButton, isSending2FAOtp && styles.disabledButton]}
+                    onPress={handleSend2FAOtp}
+                    disabled={isSending2FAOtp}
+                  >
+                    {isSending2FAOtp ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={styles.saveButtonText}>Send Code</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <>
+                <TextInput
+                  style={styles.modalInput}
+                  value={twoFactorOtp}
+                  onChangeText={setTwoFactorOtp}
+                  placeholder="Enter 6-digit 2FA code"
+                  placeholderTextColor="#777"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                />
+                <View style={[styles.modalButtons, { marginTop: 20 }]}>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.cancelButton]}
+                    onPress={() => setTwoFactorStep('select')}
+                  >
+                    <Text style={styles.cancelButtonText}>Back</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.saveButton, isVerifying2FAOtp && styles.disabledButton]}
+                    onPress={handleVerify2FAOtpSubmit}
+                    disabled={isVerifying2FAOtp}
+                  >
+                    {isVerifying2FAOtp ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={styles.saveButtonText}>Enable 2FA</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -1522,6 +1911,45 @@ const styles = StyleSheet.create({
   requestBtnText: {
     color: '#fff',
     fontSize: 14,
+    fontWeight: 'bold',
+  },
+  channelCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: '#333333',
+    borderRadius: 14,
+    padding: 14,
+  },
+  channelCardActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: 'rgba(255, 45, 85, 0.08)',
+  },
+  channelTitle: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  channelDesc: {
+    color: '#888888',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  statusBadge2FA: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(76, 175, 80, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(76, 175, 80, 0.3)',
+    borderRadius: 12,
+    padding: 14,
+  },
+  statusText2FA: {
+    color: '#4CAF50',
+    fontSize: 13,
     fontWeight: 'bold',
   },
 });
