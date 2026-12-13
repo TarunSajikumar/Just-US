@@ -6,13 +6,11 @@ const periodTrackerSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     coupleId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Couple",
       required: true,
-      index: true,
     },
     lastPeriodDate: {
       type: Date,
@@ -55,7 +53,6 @@ const periodTrackerSchema = new mongoose.Schema(
         createdAt: { type: Date, default: Date.now },
       },
     ],
-    timestamps: true,
   },
   { timestamps: true }
 );

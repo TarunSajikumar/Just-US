@@ -6,26 +6,22 @@ const messageHeartSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Message",
       required: true,
-      index: true,
     },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     coupleId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Couple",
       required: true,
-      index: true,
     },
     heartType: {
       type: String,
       enum: ["heart", "loved", "laughed", "surprised", "sad", "angry"],
       default: "heart",
     },
-    timestamps: true,
   },
   { timestamps: true }
 );

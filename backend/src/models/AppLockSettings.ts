@@ -6,8 +6,6 @@ const appLockSettingsSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      unique: true,
-      index: true,
     },
     isLockEnabled: {
       type: Boolean,
@@ -20,7 +18,6 @@ const appLockSettingsSchema = new mongoose.Schema(
     },
     pinHash: {
       type: String,
-
       select: false,
     },
     biometricEnabled: {
@@ -30,7 +27,6 @@ const appLockSettingsSchema = new mongoose.Schema(
     biometricType: {
       type: String,
       enum: ["fingerprint", "faceId", "iris"],
-
     },
     lockOnAppStart: {
       type: Boolean,
@@ -52,14 +48,14 @@ const appLockSettingsSchema = new mongoose.Schema(
     },
     lockedUntil: {
       type: Date,
-
     },
     lastUnlockTime: {
       type: Date,
-
     },
   },
   { timestamps: true }
 );
+
+appLockSettingsSchema.index({ userId: 1 }, { unique: true });
 
 export default mongoose.model("AppLockSettings", appLockSettingsSchema);

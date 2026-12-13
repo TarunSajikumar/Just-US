@@ -6,8 +6,6 @@ const eighteenPlusConsentSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Couple",
       required: true,
-      index: true,
-      unique: true,
     },
     requester: {
       userId: {
@@ -28,7 +26,6 @@ const eighteenPlusConsentSchema = new mongoose.Schema(
       userId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
-
       },
       status: {
         type: String,
@@ -37,7 +34,6 @@ const eighteenPlusConsentSchema = new mongoose.Schema(
       },
       respondedAt: {
         type: Date,
-
       },
       message: {
         type: String,
@@ -48,21 +44,17 @@ const eighteenPlusConsentSchema = new mongoose.Schema(
       type: String,
       enum: ["pending", "accepted", "rejected", "revoked"],
       default: "pending",
-      index: true,
     },
     activatedAt: {
       type: Date,
-
     },
     revokedBy: {
       userId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
-
       },
       revokedAt: {
         type: Date,
-
       },
       reason: {
         type: String,

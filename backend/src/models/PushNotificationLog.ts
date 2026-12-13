@@ -6,7 +6,6 @@ const pushNotificationLogSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     notificationType: {
       type: String,
@@ -26,7 +25,6 @@ const pushNotificationLogSchema = new mongoose.Schema(
         "other",
       ],
       required: true,
-      index: true,
     },
     title: {
       type: String,
@@ -47,19 +45,15 @@ const pushNotificationLogSchema = new mongoose.Schema(
     },
     fcmToken: {
       type: String,
-
     },
     error: {
       type: String,
-
     },
     sentAt: {
       type: Date,
-
     },
     deliveredAt: {
       type: Date,
-
     },
     retryCount: {
       type: Number,
