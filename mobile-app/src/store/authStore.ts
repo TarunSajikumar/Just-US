@@ -86,9 +86,13 @@ export const useAuthStore = create<AuthState>()(
       setPartnerPingMessage: (partnerPingMessage) => set({ partnerPingMessage }),
       setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
       updateUserProfilePicture: (pictureUrl) =>
-        set((state) => ({
-          user: state.user ? { ...state.user, profile_picture: pictureUrl } : state.user,
-        })),
+        set((state) => {
+          const newUser = state.user ? { ...state.user, profile_picture: pictureUrl } : state.user;
+          if (newUser) {
+            AsyncStorage.setItem('userData', JSON.stringify(newUser)).catch(() => {});
+          }
+          return { user: newUser };
+        }),
       refreshUser: async () => {
         const { authService } = await import('../services/authService');
         await authService.me();

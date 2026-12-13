@@ -452,6 +452,7 @@ export const updateProfile = async (req: any, res: Response) => {
           name: updatedUser.name,
           birthday: updatedUser.birthday || null,
           gender: updatedUser.gender || null,
+          profile_picture: updatedUser.profile_picture || null,
         };
           const partnerRoom = updatedUser.partner_id.toString();
           io.to(partnerRoom).emit('profile_updated', payload);

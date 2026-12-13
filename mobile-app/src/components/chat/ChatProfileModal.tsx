@@ -17,6 +17,7 @@ interface ChatProfileModalProps {
   visible: boolean;
   onClose: () => void;
   partnerName: string;
+  partnerProfilePicture?: string | null;
   isOnline: boolean;
   lastSeen?: string | Date | null;
   messages: ChatMessage[];
@@ -27,6 +28,7 @@ export const ChatProfileModal: React.FC<ChatProfileModalProps> = ({
   visible,
   onClose,
   partnerName,
+  partnerProfilePicture,
   isOnline,
   lastSeen,
   messages,
@@ -57,7 +59,11 @@ export const ChatProfileModal: React.FC<ChatProfileModalProps> = ({
             {/* User Profile Info Card */}
             <View style={styles.profileCard}>
               <View style={styles.avatar}>
-                <FontAwesome name="user" size={36} color={COLORS.subtext} />
+                {partnerProfilePicture ? (
+                  <Image source={{ uri: partnerProfilePicture }} style={styles.avatarImg} />
+                ) : (
+                  <Text style={styles.avatarInitials}>{partnerName?.charAt(0)?.toUpperCase() || 'P'}</Text>
+                )}
                 <View style={[styles.statusDot, isOnline ? styles.statusOnline : styles.statusOffline]} />
               </View>
               <Text style={styles.partnerName}>{partnerName}</Text>
@@ -206,10 +212,21 @@ const styles = StyleSheet.create({
     width: 70,
     height: 70,
     borderRadius: 35,
-    backgroundColor: '#1A1A1A',
+    backgroundColor: '#FF2D55',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 10,
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+  },
+  avatarInitials: {
+    color: '#ffffff',
+    fontSize: 28,
+    fontWeight: 'bold',
   },
   statusDot: {
     width: 14,

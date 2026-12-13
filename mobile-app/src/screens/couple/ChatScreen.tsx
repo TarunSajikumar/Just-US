@@ -543,7 +543,7 @@ export default function ChatScreen({ navigation }: any) {
         );
       });
 
-      // Partner online status
+      // Partner online status & profile updates
       socket?.on('user_status_change', (data: { userId: string; status: string; lastSeen?: string }) => {
         if (!isMounted.current) return;
         if (data.userId === partner?.id || data.userId === partner?._id) {
@@ -551,6 +551,18 @@ export default function ChatScreen({ navigation }: any) {
           if (data.status === 'offline' && data.lastSeen) {
             setPartnerLastSeen(data.lastSeen);
           }
+        }
+      });
+
+      socket?.on('profile_updated', (data: { userId: string; profile_picture?: string; name?: string }) => {
+        if (!isMounted.current) return;
+        const currentPartner = useAuthStore.getState().partner;
+        if (data.userId === currentPartner?.id || data.userId === currentPartner?._id) {
+          useAuthStore.getState().setPartner({
+            ...currentPartner,
+            profile_picture: data.profile_picture ?? currentPartner.profile_picture,
+            name: data.name ?? currentPartner.name,
+          });
         }
       });
 
@@ -1348,6 +1360,7 @@ export default function ChatScreen({ navigation }: any) {
 
       <ChatHeader
         partnerName={partner?.name || 'My Partner'}
+        partnerProfilePicture={partner?.profile_picture}
         isOnline={isPartnerOnline}
         lastSeen={partnerLastSeen || partner?.lastSeen}
         onSearch={() => setSearchModalVisible(true)}
@@ -1362,6 +1375,8 @@ export default function ChatScreen({ navigation }: any) {
         isSelectionMode={isSelectionMode}
         selectedCount={selectedMessages.length}
         onDeleteSelected={handleDeleteSelected}
+        onProfilePress={() => setIsProfileModalVisible(true)}
+        onOpenMiniGames={() => setIsMiniGamesVisible(true)}
       />
 
       {isSelectionMode && selectedMessages.length > 0 && (
@@ -1706,6 +1721,7 @@ export default function ChatScreen({ navigation }: any) {
         visible={isProfileModalVisible}
         onClose={() => setIsProfileModalVisible(false)}
         partnerName={partner?.name || 'Partner'}
+        partnerProfilePicture={partner?.profile_picture}
         isOnline={isPartnerOnline}
         lastSeen={partnerLastSeen || partner?.lastSeen}
         messages={messages}

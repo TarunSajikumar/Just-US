@@ -1433,15 +1433,29 @@ export default function CoupleHomeScreen({ navigation }: any) {
         }
       });
 
-      socket?.on('profile_updated', (data: { userId: string; name?: string; gender?: string; birthday?: string }) => {
+      socket?.on('profile_updated', (data: { userId: string; name?: string; gender?: string; birthday?: string; profile_picture?: string }) => {
         if (!isMounted) return;
         try {
           const { setPartner, setUser } = useAuthStore.getState();
-          if (data.userId === partner?._id) {
-            setPartner({ ...(partner || {}), name: data.name ?? partner?.name, gender: data.gender ?? partner?.gender, birthday: data.birthday ?? partner?.birthday });
+          const currentPartner = useAuthStore.getState().partner;
+          const currentUser = useAuthStore.getState().user;
+          if (data.userId === currentPartner?._id || data.userId === currentPartner?.id) {
+            setPartner({
+              ...(currentPartner || {}),
+              name: data.name ?? currentPartner?.name,
+              gender: data.gender ?? currentPartner?.gender,
+              birthday: data.birthday ?? currentPartner?.birthday,
+              profile_picture: data.profile_picture ?? currentPartner?.profile_picture,
+            });
           }
-          if (data.userId === user?._id) {
-            setUser({ ...(user || {}), name: data.name ?? user?.name, gender: data.gender ?? user?.gender, birthday: data.birthday ?? user?.birthday });
+          if (data.userId === currentUser?._id || data.userId === currentUser?.id) {
+            setUser({
+              ...(currentUser || {}),
+              name: data.name ?? currentUser?.name,
+              gender: data.gender ?? currentUser?.gender,
+              birthday: data.birthday ?? currentUser?.birthday,
+              profile_picture: data.profile_picture ?? currentUser?.profile_picture,
+            });
           }
         } catch (err) {
           console.error('Failed to apply profile_updated socket data', err);

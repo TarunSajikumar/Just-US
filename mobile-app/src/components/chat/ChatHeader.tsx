@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Platform, Image } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import { COLORS } from '../../theme/colors';
 
 interface ChatHeaderProps {
   partnerName: string;
+  partnerProfilePicture?: string | null;
   isOnline: boolean;
   lastSeen?: string | Date | null;
   onSearch?: () => void;
@@ -50,6 +51,7 @@ function formatLastSeen(lastSeenDateStr?: string | Date | null): string {
 
 export const ChatHeader = ({
   partnerName,
+  partnerProfilePicture,
   isOnline,
   lastSeen,
   onSearch,
@@ -97,7 +99,11 @@ export const ChatHeader = ({
       <View style={styles.container}>
         <TouchableOpacity style={styles.left} onPress={onProfilePress} activeOpacity={0.7}>
           <View style={styles.avatar}>
-            <FontAwesome name="user" size={18} color={COLORS.subtext} />
+            {partnerProfilePicture ? (
+              <Image source={{ uri: partnerProfilePicture }} style={styles.avatarImg} />
+            ) : (
+              <Text style={styles.avatarInitial}>{partnerName?.charAt(0)?.toUpperCase() || 'P'}</Text>
+            )}
           </View>
           <View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -175,10 +181,21 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#262626',
+    backgroundColor: '#FF2D55',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+  },
+  avatarInitial: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
   },
   name: {
     color: '#ffffff',
