@@ -9,6 +9,9 @@ import {
   resetPassword,
   getProfile,
   updateProfile,
+  send2FAOtp,
+  verify2FAOtp,
+  toggle2FA,
 } from "../controllers/auth.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
 
@@ -21,6 +24,10 @@ router.post("/login", login);
 router.post("/forgot-password", forgotPassword);
 router.post("/verify-reset-otp", verifyResetOtp);
 router.post("/reset-password", resetPassword);
+
+router.post("/send-2fa-otp", authMiddleware, send2FAOtp);
+router.post("/verify-2fa-otp", authMiddleware, verify2FAOtp);
+router.post("/toggle-2fa", authMiddleware, toggle2FA);
 
 router.get("/me", authMiddleware, getProfile);
 router.put("/profile", authMiddleware, updateProfile);

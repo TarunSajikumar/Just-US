@@ -7,6 +7,7 @@ import User from "../models/User";
 import PendingUser from "../models/PendingUser";
 import Otp from "../models/Otp";
 import Couple from "../models/Couple";
+import { AuthRequest } from "../middleware/auth.middleware";
 
 const getNextAnniversary = (relationshipStartDate: Date | string): Date => {
   const start = new Date(relationshipStartDate);
@@ -328,6 +329,93 @@ export const resetPassword = async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error("Reset password error:", error);
     res.status(400).json({ message: "Password reset failed" });
+  }
+};
+
+export const send2FAOtp = async (req: AuthRequest, res: Response) => {
+  try {
+    const user = await User.findById(req.userId);
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    const { method } = req.body;
+    const channel = method || 'email';
+    const targetContact = channel === 'email' ? user.email : (user.phone || user.email);
+
+    if (!targetContact) {
+      return res.status(400).json({ message: `No registered ${channel} contact details found` });
+    }
+
+    const otp = generateOtp();
+    await Otp.findOneAndUpdate(
+      { contact: targetContact },
+      { code: otp, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
+      { upsert: true }
+    );
+
+    if (user.email) {
+      await sendOtpEmail(user.email, otp);
+    }
+    console.log(`🔐 2FA OTP for ${user.name} via ${channel} (${targetContact}): ${otp}`);
+
+    return res.status(200).json({
+      success: true,
+      message: `2FA verification code sent via ${channel.toUpperCase()} to ${targetContact}`,
+      channel,
+      targetContact,
+    });
+  } catch (error: any) {
+    console.error("send2FAOtp error:", error);
+    return res.status(500).json({ message: "Failed to send 2FA OTP" });
+  }
+};
+
+export const verify2FAOtp = async (req: AuthRequest, res: Response) => {
+  try {
+    const user = await User.findById(req.userId);
+    if (!user) return res.status(404).json({ message: "User not found" });
+
+    const { otp, method } = req.body;
+    const targetContact = (method === 'whatsapp' || method === 'sms') ? (user.phone || user.email) : user.email;
+
+    if (!targetContact) return res.status(400).json({ message: "No contact details found" });
+
+    const otpRecord = await Otp.findOne({ contact: targetContact });
+    if (!otpRecord || otpRecord.code !== otp || !otpRecord.expiresAt || otpRecord.expiresAt < new Date()) {
+      return res.status(400).json({ message: "Invalid or expired 2FA code" });
+    }
+
+    await User.findByIdAndUpdate(req.userId, {
+      is2FAEnabled: true,
+      twoFactorMethod: method || 'email',
+    });
+
+    await Otp.deleteOne({ contact: targetContact });
+
+    return res.status(200).json({
+      success: true,
+      message: "Two-Factor Authentication enabled successfully! 🎉",
+      is2FAEnabled: true,
+    });
+  } catch (error: any) {
+    console.error("verify2FAOtp error:", error);
+    return res.status(500).json({ message: "2FA Verification failed" });
+  }
+};
+
+export const toggle2FA = async (req: AuthRequest, res: Response) => {
+  try {
+    const { enabled } = req.body;
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { is2FAEnabled: !!enabled },
+      { returnDocument: 'after' }
+    );
+    return res.status(200).json({
+      success: true,
+      is2FAEnabled: user?.is2FAEnabled || false,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: "Failed to toggle 2FA" });
   }
 };
 

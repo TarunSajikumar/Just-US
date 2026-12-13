@@ -77,6 +77,17 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    is2FAEnabled: {
+      type: Boolean,
+      default: false,
+    },
+
+    twoFactorMethod: {
+      type: String,
+      enum: ["email", "whatsapp", "sms"],
+      default: "email",
+    },
+
     isOnline: {
       type: Boolean,
       default: false,
