@@ -134,7 +134,7 @@ export const getPartnerPeriodInfo = async (req: AuthRequest, res: Response) => {
     }
 
     const partnerTracker = await PeriodTracker.findOne({
-      userId: user.partner_id,
+      userId: (user.partner_id as any)._id || user.partner_id,
       coupleId: user.couple_id,
       isPrivate: false,
     });
@@ -149,10 +149,11 @@ export const getPartnerPeriodInfo = async (req: AuthRequest, res: Response) => {
       partnerTracker.periodDurationDays
     );
 
+    const partner = user.partner_id as any;
     return res.json({
       partner: {
-        id: user.partner_id._id,
-        name: user.partner_id.name,
+        id: partner._id,
+        name: partner.name,
       },
       dates,
       reminders: partnerTracker.reminders,

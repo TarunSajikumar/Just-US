@@ -47,19 +47,19 @@ const pushNotificationLogSchema = new mongoose.Schema(
     },
     fcmToken: {
       type: String,
-      nullable: true,
+
     },
     error: {
       type: String,
-      nullable: true,
+
     },
     sentAt: {
       type: Date,
-      nullable: true,
+
     },
     deliveredAt: {
       type: Date,
-      nullable: true,
+
     },
     retryCount: {
       type: Number,
@@ -69,7 +69,6 @@ const pushNotificationLogSchema = new mongoose.Schema(
       type: Number,
       default: 3,
     },
-    timestamps: true,
   },
   { timestamps: true }
 );

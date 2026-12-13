@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import mongoose from "mongoose";
 import EighteenPlusConsent from "../models/18PlusConsent";
 import User from "../models/User";
 import Couple from "../models/Couple";
@@ -29,17 +30,19 @@ export const requestEighteenPlusMode = async (req: AuthRequest, res: Response) =
       return res.status(400).json({ message: "Request already pending" });
     }
 
+    const partnerId = (user.partner_id as any)._id;
+
     consent = await EighteenPlusConsent.findOneAndUpdate(
       { coupleId: user.couple_id },
       {
         coupleId: user.couple_id,
         requester: {
-          userId,
+          userId: new mongoose.Types.ObjectId(userId),
           requestedAt: new Date(),
           message: message || "",
         },
         responder: {
-          userId: user.partner_id._id,
+          userId: new mongoose.Types.ObjectId(partnerId),
           status: "pending",
         },
         overallStatus: "pending",
@@ -50,7 +53,7 @@ export const requestEighteenPlusMode = async (req: AuthRequest, res: Response) =
     // Notify partner via socket
     const io = getIO();
     if (io) {
-      io.to(user.partner_id._id.toString()).emit("18plus_request_received", {
+      io.to(partnerId.toString()).emit("18plus_request_received", {
         coupleId: user.couple_id,
         requesterId: userId,
         requesterName: user.name,
@@ -92,9 +95,12 @@ export const acceptEighteenPlusMode = async (req: AuthRequest, res: Response) =>
       return res.status(400).json({ message: "Request is not pending" });
     }
 
-    consent.responder.userId = userId;
-    consent.responder.status = "accepted";
-    consent.responder.respondedAt = new Date();
+    (consent as any).responder = {
+      ...((consent as any).responder || {}),
+      userId: new mongoose.Types.ObjectId(userId),
+      status: "accepted",
+      respondedAt: new Date(),
+    };
     consent.overallStatus = "accepted";
     consent.activatedAt = new Date();
 
@@ -102,8 +108,8 @@ export const acceptEighteenPlusMode = async (req: AuthRequest, res: Response) =>
 
     // Notify partner via socket
     const io = getIO();
-    if (io && consent.requester.userId) {
-      io.to(consent.requester.userId.toString()).emit("18plus_request_accepted", {
+    if (io && (consent as any).requester?.userId) {
+      io.to((consent as any).requester.userId.toString()).emit("18plus_request_accepted", {
         coupleId: user.couple_id,
         acceptedBy: userId,
         activatedAt: consent.activatedAt,
@@ -144,18 +150,21 @@ export const rejectEighteenPlusMode = async (req: AuthRequest, res: Response) =>
       return res.status(400).json({ message: "Request is not pending" });
     }
 
-    consent.responder.userId = userId;
-    consent.responder.status = "rejected";
-    consent.responder.respondedAt = new Date();
-    consent.responder.message = reason || "";
+    (consent as any).responder = {
+      ...((consent as any).responder || {}),
+      userId: new mongoose.Types.ObjectId(userId),
+      status: "rejected",
+      respondedAt: new Date(),
+      message: reason || "",
+    };
     consent.overallStatus = "rejected";
 
     await consent.save();
 
     // Notify partner via socket
     const io = getIO();
-    if (io && consent.requester.userId) {
-      io.to(consent.requester.userId.toString()).emit("18plus_request_rejected", {
+    if (io && (consent as any).requester?.userId) {
+      io.to((consent as any).requester.userId.toString()).emit("18plus_request_rejected", {
         coupleId: user.couple_id,
         rejectedBy: userId,
         reason: reason || "",
@@ -197,16 +206,19 @@ export const revokeEighteenPlusMode = async (req: AuthRequest, res: Response) =>
     }
 
     consent.overallStatus = "revoked";
-    consent.revokedBy.userId = userId;
-    consent.revokedBy.revokedAt = new Date();
-    consent.revokedBy.reason = reason || "";
+    (consent as any).revokedBy = {
+      userId: new mongoose.Types.ObjectId(userId),
+      revokedAt: new Date(),
+      reason: reason || "",
+    };
 
     await consent.save();
 
     // Notify partner via socket
     const io = getIO();
     if (io && user.partner_id) {
-      io.to(user.partner_id._id.toString()).emit("18plus_mode_revoked", {
+      const partnerId = (user.partner_id as any)._id;
+      io.to(partnerId.toString()).emit("18plus_mode_revoked", {
         coupleId: user.couple_id,
         revokedBy: userId,
         revokedByName: user.name,

@@ -28,7 +28,7 @@ const eighteenPlusConsentSchema = new mongoose.Schema(
       userId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
-        nullable: true,
+
       },
       status: {
         type: String,
@@ -37,7 +37,7 @@ const eighteenPlusConsentSchema = new mongoose.Schema(
       },
       respondedAt: {
         type: Date,
-        nullable: true,
+
       },
       message: {
         type: String,
@@ -52,24 +52,23 @@ const eighteenPlusConsentSchema = new mongoose.Schema(
     },
     activatedAt: {
       type: Date,
-      nullable: true,
+
     },
     revokedBy: {
       userId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
-        nullable: true,
+
       },
       revokedAt: {
         type: Date,
-        nullable: true,
+
       },
       reason: {
         type: String,
         default: "",
       },
     },
-    timestamps: true,
   },
   { timestamps: true }
 );

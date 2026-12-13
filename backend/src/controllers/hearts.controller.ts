@@ -90,7 +90,7 @@ export const addHeart = async (req: AuthRequest, res: Response) => {
         messageId,
         userId,
         heartType: type,
-        addedAt: heart.createdAt,
+        addedAt: (heart as any).createdAt,
       });
     }
 
@@ -111,7 +111,8 @@ export const addHeart = async (req: AuthRequest, res: Response) => {
  */
 export const removeHeart = async (req: AuthRequest, res: Response) => {
   const userId = req.userId!;
-  const { messageId } = req.params;
+  const rawMessageId = req.params.messageId;
+  const messageId: string = typeof rawMessageId === "string" ? rawMessageId : (rawMessageId?.[0] || "");
 
   if (!messageId || !mongoose.Types.ObjectId.isValid(messageId)) {
     return res.status(400).json({ message: "Valid messageId is required" });
@@ -155,7 +156,8 @@ export const removeHeart = async (req: AuthRequest, res: Response) => {
  */
 export const getMessageHearts = async (req: AuthRequest, res: Response) => {
   const userId = req.userId!;
-  const { messageId } = req.params;
+  const rawMessageId = req.params.messageId;
+  const messageId: string = typeof rawMessageId === "string" ? rawMessageId : (rawMessageId?.[0] || "");
 
   if (!messageId || !mongoose.Types.ObjectId.isValid(messageId)) {
     return res.status(400).json({ message: "Valid messageId is required" });
@@ -176,9 +178,9 @@ export const getMessageHearts = async (req: AuthRequest, res: Response) => {
           acc[type] = [];
         }
         acc[type].push({
-          userId: heart.userId._id,
+          userId: (heart.userId as any)._id,
           userName: (heart.userId as any).name,
-          addedAt: heart.createdAt,
+          addedAt: (heart as any).createdAt,
         });
         return acc;
       },
@@ -201,7 +203,8 @@ export const getMessageHearts = async (req: AuthRequest, res: Response) => {
  * Get heart count for a message
  */
 export const getHeartCount = async (req: AuthRequest, res: Response) => {
-  const { messageId } = req.params;
+  const rawMessageId = req.params.messageId;
+  const messageId: string = typeof rawMessageId === "string" ? rawMessageId : (rawMessageId?.[0] || "");
 
   if (!messageId || !mongoose.Types.ObjectId.isValid(messageId)) {
     return res.status(400).json({ message: "Valid messageId is required" });
@@ -222,11 +225,11 @@ export const getHeartCount = async (req: AuthRequest, res: Response) => {
     );
 
     return res.json({
+      messageId,
       counts: result,
-      total: counts.reduce((sum, item) => sum + item.count, 0),
     });
   } catch (error) {
     console.error("getHeartCount error:", error);
-    return res.status(500).json({ message: "Failed to fetch heart count" });
+    return res.status(500).json({ message: "Failed to get heart count" });
   }
 };
