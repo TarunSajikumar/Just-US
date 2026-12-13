@@ -2,7 +2,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { userService } from './user.service';
+import { userService } from './userService';
 
 /**
  * Initialize Expo notifications
@@ -85,6 +85,8 @@ export function setupNotificationHandlers() {
         shouldShowAlert: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
       };
     },
   });
@@ -147,7 +149,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 export async function scheduleNotification(
   title: string,
   body: string,
-  trigger?: Notifications.NotificationTrigger,
+  trigger?: Notifications.NotificationTriggerInput,
   data?: any
 ) {
   try {
@@ -159,7 +161,10 @@ export async function scheduleNotification(
         sound: 'default',
         badge: 1,
       },
-      trigger: trigger || { seconds: 2 },
+      trigger: trigger ?? {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: 2,
+      },
     });
   } catch (error) {
     console.error('Failed to schedule notification:', error);
@@ -180,7 +185,7 @@ export async function schedulePeriodReminders(periodDates: any) {
       'Period Reminder ❤️',
       'Your period may start tomorrow',
       {
-        type: 'date',
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: reminderDate,
       },
       { notificationType: 'period_reminder', type: 'period_starting' }

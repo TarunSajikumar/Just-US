@@ -26,7 +26,9 @@ const EditProfileScreen = ({ navigation }: any) => {
         setUser(res.user);
         // emit profile update via socket for partner
         const sock = await socketService.connect();
-        sock && sock.emit('profile_updated', { userId: res.user._id || res.user.id, name: res.user.name, gender: res.user.gender });
+        if (sock) {
+          sock.emit('profile_updated', { userId: res.user._id || res.user.id, name: res.user.name, gender: res.user.gender });
+        }
         Alert.alert('Saved', 'Profile updated');
         navigation.goBack();
       }

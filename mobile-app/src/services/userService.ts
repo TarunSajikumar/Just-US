@@ -1,6 +1,12 @@
 import { api } from './api';
 
 export const userService = {
+  /** PUT /api/users/profile-picture */
+  updateProfilePicture: async (profile_picture: string | null) => {
+    const response = await api.put('/users/profile-picture', { profile_picture });
+    return response.data;
+  },
+
   /** PUT /api/users/partner-nickname */
   updatePartnerNickname: async (nickname: string) => {
     const response = await api.put('/users/partner-nickname', { nickname });

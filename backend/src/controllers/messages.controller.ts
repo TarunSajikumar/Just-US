@@ -68,6 +68,9 @@ export const getMessages = async (req: AuthRequest, res: Response) => {
         is_voice: m.is_voice || false,
         voice_duration: m.voice_duration || 0,
         is_pinned: m.is_pinned || false,
+        is_view_once: m.is_view_once || false,
+        is_viewed: m.is_viewed || false,
+        saved_in_chat: m.saved_in_chat || false,
         is_saved: m.is_saved_by?.some((id: any) => id.toString() === userId.toString()) || false,
         is_edited: m.is_edited || false,
         created_at: m.createdAt,
@@ -293,7 +296,7 @@ export const addReaction = async (req: AuthRequest, res: Response) => {
  */
 export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
   const userId = req.userId!;
-  const { partnerId, mediaType, voiceDuration } = req.body;
+  const { partnerId, mediaType, voiceDuration, isViewOnce } = req.body;
 
   if (!partnerId || !mongoose.Types.ObjectId.isValid(partnerId) || !mediaType) {
     return res.status(400).json({ message: "Valid partnerId and mediaType are required" });
@@ -325,6 +328,7 @@ export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
       media_type: mediaType,
       is_voice: mediaType === 'audio',
       voice_duration: durationNum,
+      is_view_once: isViewOnce === 'true' || isViewOnce === true,
       status: status as any,
     });
 
@@ -341,6 +345,9 @@ export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
         is_voice: newMessage.is_voice || false,
         voice_duration: newMessage.voice_duration || 0,
         is_pinned: newMessage.is_pinned || false,
+        is_view_once: newMessage.is_view_once || false,
+        is_viewed: false,
+        saved_in_chat: false,
         is_saved: false,
         is_edited: false,
         created_at: newMessage.createdAt,
@@ -659,3 +666,50 @@ export const getUnreadCount = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ message: "Failed to get unread count" });
   }
 };
+
+/**
+ * POST /api/messages/:messageId/view-once
+ * Marks a view-once message as viewed.
+ */
+export const markViewOnceViewed = async (req: AuthRequest, res: Response) => {
+  const { messageId } = req.params;
+  try {
+    const msg = await Message.findByIdAndUpdate(messageId, { is_viewed: true }, { new: true });
+    if (!msg) return res.status(404).json({ message: "Message not found" });
+
+    const io = getIO();
+    if (io && msg.sender_id && msg.receiver_id) {
+      const room = [msg.sender_id.toString(), msg.receiver_id.toString()].sort().join("-");
+      io.to(room).emit("message_viewed", { messageId });
+    }
+
+    return res.json({ success: true, message: msg });
+  } catch (error) {
+    console.error("markViewOnceViewed error:", error);
+    return res.status(500).json({ message: "Failed to mark view once viewed" });
+  }
+};
+
+/**
+ * POST /api/messages/:messageId/save-in-chat
+ * Saves/keeps a view-once photo permanently in chat (Snapchat style save feature).
+ */
+export const saveInChat = async (req: AuthRequest, res: Response) => {
+  const { messageId } = req.params;
+  try {
+    const msg = await Message.findByIdAndUpdate(messageId, { saved_in_chat: true }, { new: true });
+    if (!msg) return res.status(404).json({ message: "Message not found" });
+
+    const io = getIO();
+    if (io && msg.sender_id && msg.receiver_id) {
+      const room = [msg.sender_id.toString(), msg.receiver_id.toString()].sort().join("-");
+      io.to(room).emit("message_saved_in_chat", { messageId });
+    }
+
+    return res.json({ success: true, message: msg });
+  } catch (error) {
+    console.error("saveInChat error:", error);
+    return res.status(500).json({ message: "Failed to save message in chat" });
+  }
+};
+

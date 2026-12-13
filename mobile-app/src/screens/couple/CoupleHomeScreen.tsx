@@ -38,6 +38,10 @@ import Toast from 'react-native-toast-message';
 import FloatingActionMenu from '../../components/FloatingActionMenu';
 import { socketService } from '../../services/socket';
 import { api } from '../../services/api';
+import { TogetherDashboardModal } from '../../components/home/TogetherDashboardModal';
+import { StreakModal } from '../../components/StreakModal';
+import { ThumbKissModal } from '../../components/ThumbKissModal';
+import { AvatarPickerModal } from '../../components/AvatarPickerModal';
 import { moodService } from '../../services/moodService';
 import { noteService } from '../../services/noteService';
 import { achievementService } from '../../services/achievementService';
@@ -393,6 +397,11 @@ export default function CoupleHomeScreen({ navigation }: any) {
     partnerNickname,
     refreshUser,
   } = useAuthStore();
+
+  const [isStreakModalVisible, setIsStreakModalVisible] = useState(false);
+  const [isThumbKissModalVisible, setIsThumbKissModalVisible] = useState(false);
+  const [isAvatarPickerVisible, setIsAvatarPickerVisible] = useState(false);
+  const [isTogetherDetailModalVisible, setIsTogetherDetailModalVisible] = useState(false);
 
   const quickLoveEnabled = user?.preferences?.quickLoveNotifications !== false;
 
@@ -1641,106 +1650,111 @@ export default function CoupleHomeScreen({ navigation }: any) {
           </View>
         </Animated.View>
 
-        {/* ===== REDESIGNED DAYS TOGETHER CARD ===== */}
-        <Animated.View entering={FadeInDown.delay(100).duration(600)} style={styles.daysCardContainer}>
-          <LinearGradient
-            colors={['#FF4D8D', '#C23576', '#8B1A5C']}
-            style={styles.daysCardGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            {/* Decorative elements */}
-            <View style={styles.decorativeCircles}>
-              <View style={[styles.decorCircle, styles.decorCircle1]} />
-              <View style={[styles.decorCircle, styles.decorCircle2]} />
-              <View style={[styles.decorCircle, styles.decorCircle3]} />
-            </View>
-
-            <View style={styles.sparkleContainer}>
-              <Text style={styles.sparkleIcon}>✨</Text>
-              <Text style={styles.sparkleIcon2}>💫</Text>
-            </View>
-
-            {/* Romantic Quote */}
-            <Text style={styles.romanticQuote}>"Every day with you is my favorite day"</Text>
-
-            {/* Avatars with floating animation */}
-            <View style={styles.avatarSection}>
-              <View style={styles.avatarWrapper}>
-                <LinearGradient
-                  colors={['#fff', '#FFE0E8']}
-                  style={styles.avatarGlow}
-                >
-                  <View style={styles.avatarCircle}>
-                    <Text style={styles.avatarInitials}>{userInitials}</Text>
-                  </View>
-                </LinearGradient>
-                <Text style={styles.avatarName}>{user?.name?.split(' ')[0] || 'You'}</Text>
+        {/* ===== REDESIGNED DAYS TOGETHER CARD (TAP TO OPEN DETAILED BREAKDOWN) ===== */}
+        <TouchableOpacity
+          activeOpacity={0.92}
+          onPress={() => setIsTogetherDetailModalVisible(true)}
+        >
+          <Animated.View entering={FadeInDown.delay(100).duration(600)} style={styles.daysCardContainer}>
+            <LinearGradient
+              colors={['#FF4D8D', '#C23576', '#8B1A5C']}
+              style={styles.daysCardGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            >
+              {/* Decorative elements */}
+              <View style={styles.decorativeCircles}>
+                <View style={[styles.decorCircle, styles.decorCircle1]} />
+                <View style={[styles.decorCircle, styles.decorCircle2]} />
+                <View style={[styles.decorCircle, styles.decorCircle3]} />
               </View>
 
-              <View style={styles.heartAnimation}>
-                <Animated.View style={[styles.heartBeatRing, ring1Style]} />
-                <Animated.View style={[styles.heartBeatRing2, ring2Style]} />
-                <Animated.View style={heartAnimatedStyle}>
-                  <FontAwesome name="heart" size={28} color="#fff" />
-                </Animated.View>
+              <View style={styles.sparkleContainer}>
+                <Text style={styles.sparkleIcon}>✨</Text>
+                <Text style={styles.sparkleIcon2}>💫</Text>
               </View>
 
-              <View style={styles.avatarWrapper}>
-                <LinearGradient
-                  colors={['#fff', '#FFE0E8']}
-                  style={styles.avatarGlow}
-                >
-                  <View style={styles.avatarCircle}>
-                    <Text style={styles.avatarInitials}>{partnerInitials}</Text>
-                  </View>
-                </LinearGradient>
-                <Text style={styles.avatarName}>{displayName?.split(' ')[0] || 'Partner'}</Text>
-              </View>
-            </View>
+              {/* Romantic Quote */}
+              <Text style={styles.romanticQuote}>"Every day with you is my favorite day"</Text>
 
-            {/* Days Counter with animation */}
-            <View style={styles.daysCounterSection}>
-              <Text style={styles.daysLabel}>Days of Love</Text>
-              <Animated.Text entering={ZoomIn.delay(300).duration(600)} style={styles.daysNumber}>{displayDays}</Animated.Text>
-              <View style={styles.daysBadgeContainer}>
-                <LinearGradient
-                  colors={['rgba(255, 255, 255, 0.25)', 'rgba(255, 255, 255, 0.1)']}
-                  style={styles.daysBadgeGradient}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                >
-                  <Text style={styles.daysBadgeText}>❤️ Together</Text>
-                </LinearGradient>
-              </View>
-
-              {/* Progress bar */}
-              <View style={styles.milestoneProgress}>
-                <View style={styles.progressBar}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      { width: `${Math.min(100, (displayDays / 365) * 100)}%` }
-                    ]}
-                  />
+              {/* Avatars with floating animation */}
+              <View style={styles.avatarSection}>
+                <View style={styles.avatarWrapper}>
+                  <LinearGradient
+                    colors={['#fff', '#FFE0E8']}
+                    style={styles.avatarGlow}
+                  >
+                    <View style={styles.avatarCircle}>
+                      <Text style={styles.avatarInitials}>{userInitials}</Text>
+                    </View>
+                  </LinearGradient>
+                  <Text style={styles.avatarName}>{user?.name?.split(' ')[0] || 'You'}</Text>
                 </View>
-                <View style={styles.milestoneLabels}>
-                  <Text style={styles.milestoneLabel}>💑 Started</Text>
-                  <Text style={styles.milestoneLabel}>🎉 1 Year</Text>
-                  <Text style={styles.milestoneLabel}>💎 Forever</Text>
+
+                <View style={styles.heartAnimation}>
+                  <Animated.View style={[styles.heartBeatRing, ring1Style]} />
+                  <Animated.View style={[styles.heartBeatRing2, ring2Style]} />
+                  <Animated.View style={heartAnimatedStyle}>
+                    <FontAwesome name="heart" size={28} color="#fff" />
+                  </Animated.View>
+                </View>
+
+                <View style={styles.avatarWrapper}>
+                  <LinearGradient
+                    colors={['#fff', '#FFE0E8']}
+                    style={styles.avatarGlow}
+                  >
+                    <View style={styles.avatarCircle}>
+                      <Text style={styles.avatarInitials}>{partnerInitials}</Text>
+                    </View>
+                  </LinearGradient>
+                  <Text style={styles.avatarName}>{displayName?.split(' ')[0] || 'Partner'}</Text>
                 </View>
               </View>
-            </View>
 
-            {/* Floating hearts animation */}
-            <View style={styles.floatingHearts}>
-              <FloatingHeart style={[styles.floatingHeart, { top: 10, left: 20 }]}>❤️</FloatingHeart>
-              <FloatingHeart style={[styles.floatingHeart, { top: 60, right: 15 }]}>💕</FloatingHeart>
-              <FloatingHeart style={[styles.floatingHeart, { bottom: 20, left: 30 }]}>💖</FloatingHeart>
-              <FloatingHeart style={[styles.floatingHeart, { bottom: 50, right: 25 }]}>💗</FloatingHeart>
-            </View>
-          </LinearGradient>
-        </Animated.View>
+              {/* Days Counter with animation */}
+              <View style={styles.daysCounterSection}>
+                <Text style={styles.daysLabel}>Days of Love</Text>
+                <Animated.Text entering={ZoomIn.delay(300).duration(600)} style={styles.daysNumber}>{displayDays}</Animated.Text>
+                <View style={styles.daysBadgeContainer}>
+                  <LinearGradient
+                    colors={['rgba(255, 255, 255, 0.25)', 'rgba(255, 255, 255, 0.1)']}
+                    style={styles.daysBadgeGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  >
+                    <Text style={styles.daysBadgeText}>❤️ Together • Tap for details</Text>
+                  </LinearGradient>
+                </View>
+
+                {/* Progress bar */}
+                <View style={styles.milestoneProgress}>
+                  <View style={styles.progressBar}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${Math.min(100, (displayDays / 365) * 100)}%` }
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.milestoneLabels}>
+                    <Text style={styles.milestoneLabel}>💑 Started</Text>
+                    <Text style={styles.milestoneLabel}>🎉 1 Year</Text>
+                    <Text style={styles.milestoneLabel}>💎 Forever</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Floating hearts animation */}
+              <View style={styles.floatingHearts}>
+                <FloatingHeart style={[styles.floatingHeart, { top: 10, left: 20 }]}>❤️</FloatingHeart>
+                <FloatingHeart style={[styles.floatingHeart, { top: 60, right: 15 }]}>💕</FloatingHeart>
+                <FloatingHeart style={[styles.floatingHeart, { bottom: 20, left: 30 }]}>💖</FloatingHeart>
+                <FloatingHeart style={[styles.floatingHeart, { bottom: 50, right: 25 }]}>💗</FloatingHeart>
+              </View>
+            </LinearGradient>
+          </Animated.View>
+        </TouchableOpacity>
 
         {/* Partner Status Card */}
         <Animated.View entering={FadeInDown.delay(200).duration(600)}>
@@ -2767,6 +2781,42 @@ export default function CoupleHomeScreen({ navigation }: any) {
           });
         }}
         isCouplePlus={coupleFeatureStatus === 'active'}
+      />
+
+      {/* ─── Avatar Picker Modal ─────────────────────────────── */}
+      <AvatarPickerModal
+        visible={isAvatarPickerVisible}
+        onClose={() => setIsAvatarPickerVisible(false)}
+        onSelectAvatar={() => {
+          Toast.show({
+            type: 'success',
+            text1: 'Avatar Selected! 🎨',
+          });
+        }}
+      />
+
+      {/* ─── Daily Streak Modal ──────────────────────────────── */}
+      <StreakModal
+        visible={isStreakModalVisible}
+        onClose={() => setIsStreakModalVisible(false)}
+        onStartActivity={() => navigation.navigate('ChatTab')}
+      />
+
+      {/* ─── Thumb Kiss Modal ────────────────────────────────── */}
+      <ThumbKissModal
+        visible={isThumbKissModalVisible}
+        onClose={() => setIsThumbKissModalVisible(false)}
+        partnerName={displayName?.split(' ')[0] || 'Partner'}
+      />
+
+      {/* ─── Together Dashboard Detailed Modal ─────────────────── */}
+      <TogetherDashboardModal
+        visible={isTogetherDetailModalVisible}
+        onClose={() => setIsTogetherDetailModalVisible(false)}
+        userName={user?.name?.split(' ')[0] || 'You'}
+        partnerName={displayName?.split(' ')[0] || 'Partner'}
+        relationshipStartDate={relationshipStartDate}
+        onUploadPhotoPress={() => setIsAvatarPickerVisible(true)}
       />
     </View>
   );

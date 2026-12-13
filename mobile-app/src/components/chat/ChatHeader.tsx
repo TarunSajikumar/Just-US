@@ -19,6 +19,8 @@ interface ChatHeaderProps {
   isSelectionMode?: boolean;
   selectedCount?: number;
   onDeleteSelected?: () => void;
+  onProfilePress?: () => void;
+  onOpenMiniGames?: () => void;
 }
 
 function formatLastSeen(lastSeenDateStr?: string | Date | null): string {
@@ -62,6 +64,8 @@ export const ChatHeader = ({
   isSelectionMode = false,
   selectedCount = 0,
   onDeleteSelected,
+  onProfilePress,
+  onOpenMiniGames,
 }: ChatHeaderProps) => {
   if (isSelectionMode) {
     return (
@@ -91,10 +95,10 @@ export const ChatHeader = ({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
-        <View style={styles.left}>
-          <TouchableOpacity style={styles.avatar}>
+        <TouchableOpacity style={styles.left} onPress={onProfilePress} activeOpacity={0.7}>
+          <View style={styles.avatar}>
             <FontAwesome name="user" size={18} color={COLORS.subtext} />
-          </TouchableOpacity>
+          </View>
           <View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text style={styles.name}>{partnerName}</Text>
@@ -115,9 +119,14 @@ export const ChatHeader = ({
               </Text>
             </View>
           </View>
-        </View>
+        </TouchableOpacity>
 
         <View style={styles.right}>
+          {onOpenMiniGames && (
+            <TouchableOpacity style={styles.iconBtn} onPress={onOpenMiniGames}>
+              <FontAwesome name="gamepad" size={18} color={COLORS.primary} />
+            </TouchableOpacity>
+          )}
           {onSearch && (
             <TouchableOpacity style={styles.iconBtn} onPress={onSearch}>
               <FontAwesome name="search" size={16} color="#fff" />
@@ -138,11 +147,6 @@ export const ChatHeader = ({
               <FontAwesome name="check-square-o" size={16} color="#fff" />
             </TouchableOpacity>
           )}
-          {onMute && (
-            <TouchableOpacity style={styles.iconBtn} onPress={onMute}>
-              <FontAwesome name={isMuted ? "bell-slash" : "bell"} size={16} color="#fff" />
-            </TouchableOpacity>
-          )}
         </View>
       </View>
     </SafeAreaView>
@@ -151,15 +155,15 @@ export const ChatHeader = ({
 
 const styles = StyleSheet.create({
   safeArea: {
-    backgroundColor: COLORS.background,
+    backgroundColor: '#000000',
     borderBottomWidth: 1,
-    borderBottomColor: '#222',
+    borderBottomColor: '#1A1A1A',
   },
   container: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingVertical: 10,
     marginTop: Platform.OS === 'android' ? 30 : 0,
   },
@@ -168,45 +172,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.card,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#262626',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 10,
   },
   name: {
-    color: '#fff',
+    color: '#ffffff',
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    marginTop: 2,
   },
   statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: COLORS.subtext,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#666',
   },
   statusDotOnline: {
-    backgroundColor: COLORS.success,
+    backgroundColor: '#4CAF50',
   },
   statusDotTyping: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: '#FF2D55',
   },
   status: {
-    color: COLORS.subtext,
+    color: '#888888',
     fontSize: 12,
   },
   onlineText: {
-    color: COLORS.success,
+    color: '#4CAF50',
   },
   typingTextHeader: {
-    color: COLORS.primary,
+    color: '#FF2D55',
     fontWeight: '600',
   },
   right: {
@@ -214,7 +219,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   iconBtn: {
-    marginLeft: 15,
+    marginLeft: 14,
     padding: 6,
   },
 });

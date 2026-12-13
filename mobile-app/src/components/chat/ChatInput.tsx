@@ -12,21 +12,27 @@ import { COLORS } from '../../theme/colors';
 interface ChatInputProps {
   onSendMessage: (text: string) => void;
   onSendMedia?: () => void;
+  onCameraPress?: () => void;
   onTyping?: (isTyping: boolean) => void;
   partnerId?: string;
   isSendingMedia?: boolean;
   isSending?: boolean;
   voiceRecorder?: React.ReactNode;
+  isViewOnceMode?: boolean;
+  onToggleViewOnce?: () => void;
 }
 
 export const ChatInput = ({
   onSendMessage,
   onSendMedia,
+  onCameraPress,
   onTyping,
   partnerId,
   isSendingMedia,
   isSending,
   voiceRecorder,
+  isViewOnceMode = false,
+  onToggleViewOnce,
 }: ChatInputProps) => {
   const [text, setText] = useState('');
   const typingTimeoutRef = useRef<any>(null);
@@ -70,23 +76,40 @@ export const ChatInput = ({
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity style={styles.attachBtn} onPress={onSendMedia} disabled={isSendingMedia}>
+      <TouchableOpacity style={styles.outsideIconBtn} onPress={onSendMedia} disabled={isSendingMedia}>
         {isSendingMedia ? (
-          <ActivityIndicator size="small" color={COLORS.primary} />
+          <ActivityIndicator size="small" color="#FF2D55" />
         ) : (
-          <FontAwesome name="image" size={22} color={COLORS.subtext} />
+          <FontAwesome name="image" size={20} color="#aaaaaa" />
         )}
       </TouchableOpacity>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Write a love note..."
-        placeholderTextColor="#777"
-        value={text}
-        onChangeText={handleTextChange}
-        multiline
-        maxLength={1000}
-      />
+      <View style={styles.inputCapsule}>
+        <TextInput
+          style={styles.input}
+          placeholder="Write a love note..."
+          placeholderTextColor="#888888"
+          value={text}
+          onChangeText={handleTextChange}
+          multiline
+          maxLength={1000}
+        />
+
+        {onCameraPress && (
+          <TouchableOpacity style={styles.capsuleIconBtn} onPress={onCameraPress} disabled={isSendingMedia}>
+            <FontAwesome name="camera" size={17} color="#aaaaaa" />
+          </TouchableOpacity>
+        )}
+
+        {onToggleViewOnce && (
+          <TouchableOpacity
+            style={[styles.viewOnceBtn, isViewOnceMode && styles.viewOnceBtnActive]}
+            onPress={onToggleViewOnce}
+          >
+            <FontAwesome name="eye" size={13} color={isViewOnceMode ? '#fff' : '#aaaaaa'} />
+          </TouchableOpacity>
+        )}
+      </View>
 
       {text.trim() ? (
         <TouchableOpacity
@@ -97,11 +120,15 @@ export const ChatInput = ({
           {isSending ? (
             <ActivityIndicator size="small" color="#fff" />
           ) : (
-            <FontAwesome name="paper-plane" size={18} color="#fff" />
+            <FontAwesome name="paper-plane" size={16} color="#fff" />
           )}
         </TouchableOpacity>
-      ) : (
+      ) : voiceRecorder ? (
         voiceRecorder
+      ) : (
+        <TouchableOpacity style={styles.outsideIconBtn}>
+          <FontAwesome name="microphone" size={20} color="#FF2D55" />
+        </TouchableOpacity>
       )}
     </View>
   );
@@ -111,37 +138,64 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 10,
-    paddingHorizontal: 15,
-    backgroundColor: COLORS.background,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#000000',
     borderTopWidth: 1,
-    borderTopColor: '#222',
+    borderTopColor: '#1A1A1A',
   },
-  attachBtn: {
-    padding: 10,
-    width: 40,
+  outsideIconBtn: {
+    padding: 8,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inputCapsule: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0A0A0A',
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: '#444444',
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    marginHorizontal: 8,
+    minHeight: 46,
   },
   input: {
     flex: 1,
-    backgroundColor: COLORS.card,
-    borderRadius: 25,
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    color: '#fff',
-    fontSize: 16,
+    color: '#ffffff',
+    fontSize: 15,
     maxHeight: 100,
-    marginHorizontal: 8,
+    paddingVertical: 8,
+  },
+  capsuleIconBtn: {
+    padding: 6,
+    marginLeft: 4,
+  },
+  viewOnceBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#555',
+    marginLeft: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewOnceBtnActive: {
+    backgroundColor: '#FF2D55',
+    borderColor: '#FF2D55',
   },
   sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.primary,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#FF2D55',
     justifyContent: 'center',
     alignItems: 'center',
   },
   sendBtnDisabled: {
-    backgroundColor: '#333',
+    backgroundColor: '#333333',
   },
 });

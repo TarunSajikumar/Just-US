@@ -14,7 +14,9 @@ import {
   KeyboardAvoidingView,
   RefreshControl,
   Linking,
+  Image,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../../theme/colors';
 import { FontAwesome } from '@expo/vector-icons';
 import { useAuthStore } from '../../store/authStore';
@@ -23,6 +25,7 @@ import { authService } from '../../services/authService';
 import { userService } from '../../services/userService';
 import Toast from 'react-native-toast-message';
 import { api } from '../../services/api';
+import { AvatarPickerModal } from '../../components/AvatarPickerModal';
 
 interface SettingItemProps {
   icon: string;
@@ -103,6 +106,7 @@ export default function SettingsScreen({ navigation }: any) {
     setPartnerPingMessage,
     notificationsEnabled,
     setNotificationsEnabled,
+    updateUserProfilePicture,
   } = useAuthStore();
   
   const [darkMode, setDarkMode] = useState(true);
@@ -118,6 +122,7 @@ export default function SettingsScreen({ navigation }: any) {
   const [language, setLanguage] = useState('en');
   const [fontSize, setFontSize] = useState('medium');
   const [exportingData, setExportingData] = useState(false);
+  const [isAvatarPickerVisible, setIsAvatarPickerVisible] = useState(false);
 
   // ===== COUPLE+ SETTINGS =====
   const [coupleFeatureEnabled, setCoupleFeatureEnabled] = useState(false);
@@ -226,6 +231,64 @@ export default function SettingsScreen({ navigation }: any) {
   const handleEditDate = useCallback(() => {
     navigation.navigate('EditRelationshipDate');
   }, [navigation]);
+
+  const handlePickProfilePicture = useCallback(async (source: 'camera' | 'library') => {
+    try {
+      let result;
+      if (source === 'camera') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          Toast.show({ type: 'error', text1: 'Camera permission required' });
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.8,
+        });
+      } else {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          Toast.show({ type: 'error', text1: 'Gallery permission required' });
+          return;
+        }
+        result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.8,
+        });
+      }
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const imageUri = result.assets[0].uri;
+        await userService.updateProfilePicture(imageUri);
+        updateUserProfilePicture(imageUri);
+        Toast.show({ type: 'success', text1: 'Profile Picture Updated! 📸' });
+      }
+    } catch (err) {
+      console.error('Failed to update profile picture:', err);
+      Toast.show({ type: 'error', text1: 'Failed to update profile picture' });
+    }
+  }, [updateUserProfilePicture]);
+
+  const handleProfilePictureOptions = useCallback(() => {
+    Alert.alert('Profile Picture', 'Choose an option', [
+      { text: 'Take Photo 📷', onPress: () => handlePickProfilePicture('camera') },
+      { text: 'Choose from Gallery 🖼️', onPress: () => handlePickProfilePicture('library') },
+      { text: 'Choose 3D Clay Avatar 🎨', onPress: () => setIsAvatarPickerVisible(true) },
+      {
+        text: 'Remove Photo',
+        style: 'destructive',
+        onPress: async () => {
+          await userService.updateProfilePicture(null);
+          updateUserProfilePicture(null);
+          Toast.show({ type: 'info', text1: 'Profile picture removed' });
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [handlePickProfilePicture, updateUserProfilePicture]);
 
   const handleUpdateNickname = useCallback(async () => {
     const trimmedNickname = newNickname.trim();
@@ -514,14 +577,32 @@ export default function SettingsScreen({ navigation }: any) {
 
       <ScrollView 
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 110 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={COLORS.primary} />
         }
       >
         <View style={styles.userProfileCard}>
-          <View style={styles.userAvatar}>
-            <FontAwesome name="user-circle" size={60} color={COLORS.primary} />
-          </View>
+          <TouchableOpacity
+            style={styles.avatarContainer}
+            onPress={handleProfilePictureOptions}
+            activeOpacity={0.8}
+          >
+            {user?.profile_picture ? (
+              <Image source={{ uri: user.profile_picture }} style={styles.profileImg} />
+            ) : (
+              <View style={styles.profileAvatarPlaceholder}>
+                <Text style={styles.profileInitials}>
+                  {user?.name?.charAt(0).toUpperCase() || 'U'}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.cameraBadge}>
+              <FontAwesome name="camera" size={11} color="#ffffff" />
+            </View>
+          </TouchableOpacity>
+
           <Text style={styles.userName}>{user?.name || 'User'}</Text>
           <Text style={styles.userEmail}>{user?.email || user?.phone || 'No contact'}</Text>
           <View style={styles.statusBadge}>
@@ -529,6 +610,55 @@ export default function SettingsScreen({ navigation }: any) {
             <Text style={styles.userStatus}>
               {user?.relationship_status === 'couple' ? 'In a Relationship ❤️' : 'Solo Mode'}
             </Text>
+          </View>
+        </View>
+
+        {/* Complete Your Profile Tracker Card */}
+        <View style={styles.profileTrackerCard}>
+          <Text style={styles.trackerTitle}>complete your profile</Text>
+          <Text style={styles.trackerSubtitle}>just a few details to personalize Just-Us for you!</Text>
+
+          {/* Progress Bar */}
+          <View style={styles.progressBarBg}>
+            <View style={[styles.progressBarFill, { width: '75%' }]} />
+            <Text style={styles.progressPercentText}>75%</Text>
+          </View>
+
+          {/* Checklist */}
+          <View style={styles.checklist}>
+            <View style={styles.checkItem}>
+              <View style={[styles.checkCircle, styles.checkCircleActive]}>
+                <FontAwesome name="check" size={10} color="#ffffff" />
+              </View>
+              <Text style={[styles.checkText, styles.checkTextActive]}>complete personal details</Text>
+            </View>
+
+            <View style={styles.checkItem}>
+              <View style={[styles.checkCircle, styles.checkCircleActive]}>
+                <FontAwesome name="check" size={10} color="#ffffff" />
+              </View>
+              <Text style={[styles.checkText, styles.checkTextActive]}>complete relationship details</Text>
+            </View>
+
+            <View style={styles.checkItem}>
+              <View style={[styles.checkCircle, styles.checkCircleActive]}>
+                <FontAwesome name="check" size={10} color="#ffffff" />
+              </View>
+              <Text style={[styles.checkText, styles.checkTextActive]}>pair with {partner?.name || 'Partner'}</Text>
+            </View>
+
+            <View style={styles.checkItem}>
+              <View style={styles.checkCircle}>
+                <FontAwesome name="circle-o" size={10} color="#666" />
+              </View>
+              <Text style={styles.checkText}>upload profile photo</Text>
+              <TouchableOpacity
+                style={styles.addBtn}
+                onPress={() => setIsAvatarPickerVisible(true)}
+              >
+                <Text style={styles.addBtnText}>add</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
 
@@ -1018,6 +1148,24 @@ export default function SettingsScreen({ navigation }: any) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* ─── Avatar Picker Modal ─────────────────────────────── */}
+      <AvatarPickerModal
+        visible={isAvatarPickerVisible}
+        onClose={() => setIsAvatarPickerVisible(false)}
+        onSelectAvatar={async (avatar) => {
+          try {
+            await userService.updateProfilePicture(avatar.uri);
+            updateUserProfilePicture(avatar.uri);
+            Toast.show({
+              type: 'success',
+              text1: 'Avatar Updated! 🎨',
+            });
+          } catch (err) {
+            Toast.show({ type: 'error', text1: 'Failed to update avatar' });
+          }
+        }}
+      />
     </View>
   );
 }
@@ -1028,7 +1176,52 @@ const styles = StyleSheet.create({
   backButton: { padding: 8 },
   title: { color: '#fff', fontSize: 24, fontWeight: 'bold' },
   
-  userProfileCard: { alignItems: 'center', marginBottom: 30, paddingVertical: 10 },
+  userProfileCard: { alignItems: 'center', marginBottom: 20, paddingVertical: 10 },
+  avatarContainer: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    marginBottom: 12,
+    position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  profileImg: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+  },
+  profileAvatarPlaceholder: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    backgroundColor: '#FF2D55',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#FF2D55',
+  },
+  profileInitials: {
+    color: '#ffffff',
+    fontSize: 32,
+    fontWeight: '800',
+  },
+  cameraBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.background,
+    elevation: 4,
+  },
   userAvatar: { marginBottom: 12 },
   userName: { color: '#fff', fontSize: 22, fontWeight: 'bold' },
   userEmail: { color: COLORS.subtext, fontSize: 14, marginTop: 4 },
@@ -1121,6 +1314,91 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
+  },
+  // Profile Tracker Card Styles
+  profileTrackerCard: {
+    backgroundColor: '#091220',
+    borderRadius: 20,
+    padding: 18,
+    marginHorizontal: 20,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#172740',
+  },
+  trackerTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  trackerSubtitle: {
+    color: '#8E9BAE',
+    fontSize: 13,
+    marginTop: 4,
+    marginBottom: 14,
+  },
+  progressBarBg: {
+    height: 18,
+    backgroundColor: '#16243A',
+    borderRadius: 9,
+    justifyContent: 'center',
+    overflow: 'hidden',
+    marginBottom: 16,
+    position: 'relative',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#FF2D55',
+    borderRadius: 9,
+  },
+  progressPercentText: {
+    position: 'absolute',
+    left: 10,
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  checklist: {
+    gap: 12,
+  },
+  checkItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  checkCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#192842',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  checkCircleActive: {
+    backgroundColor: '#4CAF50',
+  },
+  checkText: {
+    color: '#666666',
+    fontSize: 13,
+    flex: 1,
+  },
+  checkTextActive: {
+    color: '#ffffff',
+    textDecorationLine: 'line-through',
+    opacity: 0.7,
+  },
+  addBtn: {
+    backgroundColor: '#192842',
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#283E63',
+  },
+  addBtnText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '600',
   },
   saveMessageBtnText: {
     color: '#fff',

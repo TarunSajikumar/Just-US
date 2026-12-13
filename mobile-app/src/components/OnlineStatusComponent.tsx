@@ -6,7 +6,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useAuthStore } from '../store/authStore';
-import { socket } from '../services/socket';
+import { socketService } from '../services/socket';
 
 interface OnlineStatusProps {
   partnerId?: string;
@@ -20,6 +20,9 @@ export function OnlineStatusComponent({ partnerId, compact }: OnlineStatusProps)
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    let activeSocket = socketService.getSocket();
+
     // Listen for status changes from socket
     const handleStatusChange = (data: any) => {
       if (data.userId === (partnerId || partner?._id)) {
@@ -30,11 +33,23 @@ export function OnlineStatusComponent({ partnerId, compact }: OnlineStatusProps)
       }
     };
 
-    socket.on('user_status_change', handleStatusChange);
-    setLoading(false);
+    const attachListener = async () => {
+      if (!activeSocket) {
+        activeSocket = await socketService.connect();
+      }
+      if (active && activeSocket) {
+        activeSocket.on('user_status_change', handleStatusChange);
+      }
+      if (active) {
+        setLoading(false);
+      }
+    };
+
+    attachListener();
 
     return () => {
-      socket.off('user_status_change', handleStatusChange);
+      active = false;
+      activeSocket?.off('user_status_change', handleStatusChange);
     };
   }, [partnerId, partner]);
 

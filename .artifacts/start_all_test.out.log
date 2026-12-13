@@ -1,0 +1,31 @@
+
+==================================================
+  JustUs - Starting Backend, App & Landing Site   
+==================================================
+Detected LAN IP: 10.27.60.30
+Starting Backend (port 5000)...
+[SKIP] Port 3000 is already in use (Landing website assumed running).
+Starting Expo App + Web (port 8081)...
+Waiting for services to become ready...
+
+==================== SERVICE STATUS & LINKS ====================
+  [DOWN] Backend API     : http://localhost:5000 (check C:\Users\tarun\Downloads\Just-US\.logs\backend.err.log)
+  [UP]   App (Web UI)    : http://localhost:8081
+         Expo LAN (Phone): exp://10.27.60.30:8081
+         API Target      : http://10.27.60.30:5000/api
+  [UP]   Landing Website : http://localhost:3000
+         LAN Website     : http://10.27.60.30:3000
+
+  [NOTE] web/ & frontend-web/ are incomplete (see analysis).
+  Logs folder: C:\Users\tarun\Downloads\Just-US\.logs
+================================================================
+
+Backend error preview:
+  ƒ?O MongoDB Error: Could not connect to any servers in your MongoDB Atlas cluster. One common reason is that you're trying to access the database from an IP that isn't whitelisted. Make sure your current IP address is on your Atlas cluster's IP whitelist: https://www.mongodb.com/docs/atlas/security-whitelist/
+  Failed to start server: MongooseServerSelectionError: Could not connect to any servers in your MongoDB Atlas cluster. One common reason is that you're trying to access the database from an IP that isn't whitelisted. Make sure your current IP address is on your Atlas cluster's IP whitelist: https://www.mongodb.com/docs/atlas/security-whitelist/
+      at _handleConnectionErrors (C:\Users\tarun\Downloads\Just-US\backend\node_modules\mongoose\lib\connection.js:1180:11)
+      at NativeConnection.openUri (C:\Users\tarun\Downloads\Just-US\backend\node_modules\mongoose\lib\connection.js:1111:11)
+      at connectDB (C:\Users\tarun\Downloads\Just-US\backend\src\config\db.ts:6:18)
+
+All started services are running in the background.
+Press Ctrl+C in this window to stop all started services...

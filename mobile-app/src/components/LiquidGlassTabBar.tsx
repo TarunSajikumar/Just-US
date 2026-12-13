@@ -15,7 +15,6 @@ import Animated, {
   withSpring,
   withTiming,
   withSequence,
-  SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MessageSquare, Clock, Image, Settings, Heart } from 'lucide-react-native';
@@ -23,7 +22,6 @@ import { MessageSquare, Clock, Image, Settings, Heart } from 'lucide-react-nativ
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const TAB_HEIGHT = 65;
 const BOTTOM_PADDING = Platform.OS === 'ios' ? 20 : 12;
-const TOTAL_HEIGHT = TAB_HEIGHT + BOTTOM_PADDING;
 
 // Tab Icons Helper
 const TabIcon = ({ name, color, size, isFocused }: { name: string; color: string; size: number; isFocused: boolean }) => {
@@ -45,19 +43,17 @@ interface TabButtonProps {
   tabWidth: number;
 }
 
-const TabButton = ({ route, index, icon, label, isFocused, navigation, tabWidth }: TabButtonProps) => {
-  const scale = useSharedValue(isFocused ? 1.12 : 0.92);
-  const translateY = useSharedValue(isFocused ? -3 : 0);
-  const opacity = useSharedValue(isFocused ? 1 : 0.6);
+const TabButton = ({ route, icon, label, isFocused, navigation, tabWidth }: TabButtonProps) => {
+  const scale = useSharedValue(isFocused ? 1.14 : 0.92);
+  const translateY = useSharedValue(isFocused ? -2 : 0);
+  const opacity = useSharedValue(isFocused ? 1 : 0.55);
   const glowScale = useSharedValue(isFocused ? 1 : 0);
-  const glowOpacity = useSharedValue(isFocused ? 1 : 0);
 
   useEffect(() => {
-    scale.value = withSpring(isFocused ? 1.12 : 0.92, { damping: 14, stiffness: 110 });
-    translateY.value = withSpring(isFocused ? -3 : 0, { damping: 14, stiffness: 110 });
-    opacity.value = withTiming(isFocused ? 1 : 0.6, { duration: 200 });
+    scale.value = withSpring(isFocused ? 1.14 : 0.92, { damping: 14, stiffness: 110 });
+    translateY.value = withSpring(isFocused ? -2 : 0, { damping: 14, stiffness: 110 });
+    opacity.value = withTiming(isFocused ? 1 : 0.55, { duration: 200 });
     glowScale.value = withSpring(isFocused ? 1 : 0, { damping: 12, stiffness: 90 });
-    glowOpacity.value = withTiming(isFocused ? 1 : 0, { duration: 200 });
   }, [isFocused]);
 
   const animatedIconStyle = useAnimatedStyle(() => ({
@@ -70,7 +66,7 @@ const TabButton = ({ route, index, icon, label, isFocused, navigation, tabWidth 
 
   const animatedGlowStyle = useAnimatedStyle(() => ({
     transform: [{ scale: glowScale.value }],
-    opacity: glowOpacity.value,
+    opacity: isFocused ? 1 : 0,
   }));
 
   const handlePress = () => {
@@ -87,13 +83,12 @@ const TabButton = ({ route, index, icon, label, isFocused, navigation, tabWidth 
 
   return (
     <Pressable onPress={handlePress} style={[styles.tabButton, { width: tabWidth }]}>
-      {/* Active Tab Soft Pink Glow Circle Backdrop */}
       <Animated.View style={[styles.activeIconGlow, animatedGlowStyle]} pointerEvents="none" />
 
       <Animated.View style={[styles.iconContainer, animatedIconStyle]}>
         <TabIcon
           name={icon}
-          color={isFocused ? '#FF4F8B' : 'rgba(255, 255, 255, 0.5)'}
+          color={isFocused ? '#FF2D55' : 'rgba(255, 255, 255, 0.6)'}
           size={22}
           isFocused={isFocused}
         />
@@ -112,9 +107,8 @@ export default function LiquidGlassTabBar({ state, descriptors, navigation }: an
   const activeIndex = state.index;
 
   const tabWidth = SCREEN_WIDTH / 5;
-  const indicatorWidth = 28;
+  const indicatorWidth = 26;
 
-  // Center active line indicator relative to the tab button centers
   const indicatorX = useSharedValue(activeIndex * tabWidth + tabWidth / 2 - indicatorWidth / 2);
 
   useEffect(() => {
@@ -183,13 +177,13 @@ export default function LiquidGlassTabBar({ state, descriptors, navigation }: an
         <Animated.View style={[styles.fabGlow, fabGlowStyle]} />
         <Animated.View style={[styles.fabBody, fabStyle]}>
           <LinearGradient
-            colors={['#E54B75', '#C4365D']}
+            colors={['#FF2D55', '#D81B60']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.fabInnerRing} />
-          <Heart color="#FFFFFF" size={24} fill="#FFFFFF" strokeWidth={1.5} />
+          <Heart color="#FFFFFF" size={22} fill="#FFFFFF" strokeWidth={1.5} />
         </Animated.View>
         <Text style={[styles.tabLabel, styles.activeLabel, { marginTop: 4, fontWeight: '700' }]}>
           Home
@@ -200,9 +194,9 @@ export default function LiquidGlassTabBar({ state, descriptors, navigation }: an
 
   return (
     <View style={[styles.container, { paddingBottom: bottomInset, height: TAB_HEIGHT + bottomInset }]}>
-      {/* Glass Background Overlay */}
+      {/* Curved Glass Background Overlay */}
       <View style={styles.glassBackground}>
-        <BlurView intensity={26} style={StyleSheet.absoluteFill} tint="dark">
+        <BlurView intensity={35} style={StyleSheet.absoluteFill} tint="dark">
           <View style={styles.glassLayer} />
         </BlurView>
       </View>
@@ -260,17 +254,24 @@ const styles = StyleSheet.create({
   },
   glassBackground: {
     position: 'absolute',
-    top: 0,
+    top: -12,
     left: 0,
     right: 0,
     bottom: 0,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: 1.2,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderTopColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 12,
   },
   glassLayer: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(13, 13, 15, 0.82)',
+    backgroundColor: 'rgba(8, 8, 12, 0.94)',
   },
   tabContainer: {
     flex: 1,
@@ -288,11 +289,11 @@ const styles = StyleSheet.create({
   },
   activeIconGlow: {
     position: 'absolute',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(216, 75, 115, 0.11)',
-    top: 2,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255, 45, 85, 0.15)',
+    top: 4,
   },
   iconContainer: {
     justifyContent: 'center',
@@ -306,58 +307,58 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   activeLabel: {
-    color: '#FF4F8B',
+    color: '#FF2D55',
   },
   inactiveLabel: {
     color: 'rgba(255, 255, 255, 0.45)',
   },
   indicator: {
     position: 'absolute',
-    top: 0,
-    width: 28,
-    height: 3.5,
-    borderRadius: 1.8,
-    backgroundColor: '#FF4F8B',
-    shadowColor: '#FF4F8B',
+    top: -12,
+    width: 26,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: '#FF2D55',
+    shadowColor: '#FF2D55',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.8,
-    shadowRadius: 5,
-    elevation: 5,
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
+    elevation: 6,
   },
   fabWrapper: {
     height: TAB_HEIGHT,
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
-    marginTop: -20,
+    marginTop: -16,
   },
   fabBody: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#FF4F8B',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.5,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowColor: '#FF2D55',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.6,
+    shadowRadius: 10,
+    elevation: 8,
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.3)',
     overflow: 'hidden',
   },
   fabInnerRing: {
     ...StyleSheet.absoluteFill,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-    borderRadius: 26,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 25,
     margin: 2,
   },
   fabGlow: {
     position: 'absolute',
-    width: 66,
-    height: 66,
-    borderRadius: 33,
-    backgroundColor: 'rgba(216, 75, 115, 0.18)',
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(255, 45, 85, 0.22)',
   },
 });

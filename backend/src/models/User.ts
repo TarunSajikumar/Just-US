@@ -21,6 +21,11 @@ const userSchema = new mongoose.Schema(
 
     name: String,
 
+    profile_picture: {
+      type: String,
+      default: null,
+    },
+
     password: {
       type: String,
       select: false,

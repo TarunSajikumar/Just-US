@@ -32,6 +32,32 @@ export const updatePartnerNickname = async (req: AuthRequest, res: Response) => 
   }
 };
 
+export const updateProfilePicture = async (req: AuthRequest, res: Response) => {
+  const { profile_picture } = req.body;
+  const userId = req.userId;
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      userId,
+      { profile_picture },
+      { returnDocument: 'after' }
+    );
+
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    return res.json({
+      success: true,
+      profile_picture: user.profile_picture,
+      user,
+    });
+  } catch (error) {
+    console.error("Update profile picture error:", error);
+    res.status(500).json({ message: "Failed to update profile picture" });
+  }
+};
+
 export const updatePingMessage = async (req: AuthRequest, res: Response) => {
   const { message } = req.body;
   const userId = req.userId;

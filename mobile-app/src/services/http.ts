@@ -7,7 +7,15 @@ import * as Device from 'expo-device';
 // Determine the API base URL dynamically for development
 const getDevApiUrl = (): string => {
   try {
-    // Priority 1: Use EXPO_PUBLIC_API_URL_DEV if it's explicitly set to something other than localhost
+    // Priority 1: Web platform in browser — resolve relative to browser hostname
+    if (Platform.OS === 'web') {
+      const hostname = typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : 'localhost';
+      const webUrl = `http://${hostname}:5000/api`;
+      console.log(`🌐 Running on Web Browser. Using API URL: ${webUrl}`);
+      return webUrl;
+    }
+
+    // Priority 2: Use EXPO_PUBLIC_API_URL_DEV if it's explicitly set to something other than localhost
     const envDevUrl = process.env.EXPO_PUBLIC_API_URL_DEV;
     if (envDevUrl && typeof envDevUrl === 'string' && !envDevUrl.includes('localhost') && !envDevUrl.includes('127.0.0.1')) {
       console.log(`📱 Using explicitly configured DEV API URL: ${envDevUrl}`);

@@ -37,6 +37,11 @@ interface MessageBubbleProps {
   isEdited?: boolean;
   isPinned?: boolean;
   isSaved?: boolean;
+  isViewOnce?: boolean;
+  isViewed?: boolean;
+  savedInChat?: boolean;
+  onViewOnceOpened?: () => void;
+  onSaveInChat?: () => void;
 }
 
 const EMOJI_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
@@ -74,6 +79,11 @@ export const MessageBubble = ({
   isEdited = false,
   isPinned = false,
   isSaved = false,
+  isViewOnce = false,
+  isViewed = false,
+  savedInChat = false,
+  onViewOnceOpened,
+  onSaveInChat,
 }: MessageBubbleProps) => {
   const [showActions, setShowActions] = useState(false);
   const [imageModalVisible, setImageModalVisible] = useState(false);
@@ -106,27 +116,27 @@ export const MessageBubble = ({
 
   const renderStatusTicks = (resolvedStatus: 'sent' | 'delivered' | 'read') => {
     const size = 12;
-    const activeColor = COLORS.primary;
-    const inactiveColor = COLORS.subtext;
+    const blueTickColor = '#34B7F1'; // WhatsApp blue tick
+    const grayTickColor = COLORS.subtext;
 
-    if (resolvedStatus === 'read') {
+    if (resolvedStatus === 'read' || seen) {
       return (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 4 }}>
-          <FontAwesome name="check" size={size} color={activeColor} />
-          <FontAwesome name="check" size={size} color={activeColor} style={{ marginLeft: -4 }} />
+          <FontAwesome name="check" size={size} color={blueTickColor} />
+          <FontAwesome name="check" size={size} color={blueTickColor} style={{ marginLeft: -4 }} />
         </View>
       );
     }
     if (resolvedStatus === 'delivered') {
       return (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 4 }}>
-          <FontAwesome name="check" size={size} color={inactiveColor} />
-          <FontAwesome name="check" size={size} color={inactiveColor} style={{ marginLeft: -4 }} />
+          <FontAwesome name="check" size={size} color={grayTickColor} />
+          <FontAwesome name="check" size={size} color={grayTickColor} style={{ marginLeft: -4 }} />
         </View>
       );
     }
     return (
-      <FontAwesome name="check" size={size} color={inactiveColor} style={{ marginLeft: 4 }} />
+      <FontAwesome name="check" size={size} color={grayTickColor} style={{ marginLeft: 4 }} />
     );
   };
 
@@ -165,9 +175,39 @@ export const MessageBubble = ({
       >
         {/* Photo preview */}
         {mediaUrl && mediaType === 'photo' && (
-          <TouchableOpacity onPress={() => setImageModalVisible(true)}>
-            <Image source={{ uri: mediaUrl }} style={styles.mediaImage} resizeMode="cover" />
-          </TouchableOpacity>
+          isViewOnce && !savedInChat ? (
+            isViewed && !isMe ? (
+              <View style={styles.viewOnceOpenedBox}>
+                <FontAwesome name="lock" size={16} color="#888" />
+                <Text style={styles.viewOnceOpenedText}>View once photo • Opened</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.viewOnceUnopenedBox}
+                onPress={() => {
+                  setImageModalVisible(true);
+                  if (!isMe && !isViewed) onViewOnceOpened?.();
+                }}
+              >
+                <View style={styles.viewOnceBadge}>
+                  <Text style={styles.viewOnceBadgeText}>1x</Text>
+                </View>
+                <Text style={styles.viewOnceUnopenedText}>
+                  {isMe ? 'Sent view once photo' : 'View once photo • Tap to view'}
+                </Text>
+              </TouchableOpacity>
+            )
+          ) : (
+            <TouchableOpacity onPress={() => setImageModalVisible(true)}>
+              <Image source={{ uri: mediaUrl }} style={styles.mediaImage} resizeMode="cover" />
+              {savedInChat && (
+                <View style={styles.savedInChatBadge}>
+                  <FontAwesome name="bookmark" size={10} color="#fff" style={{ marginRight: 4 }} />
+                  <Text style={styles.savedInChatText}>Saved in chat</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          )
         )}
 
         {/* Video preview */}
@@ -390,6 +430,20 @@ export const MessageBubble = ({
               <FontAwesome name="times" size={24} color="#fff" />
             </TouchableOpacity>
             <Image source={{ uri: mediaUrl }} style={styles.fullImage} resizeMode="contain" />
+
+            {/* Snapchat style Save in Chat option */}
+            {onSaveInChat && !savedInChat && (
+              <TouchableOpacity
+                style={styles.saveInChatModalBtn}
+                onPress={() => {
+                  onSaveInChat();
+                  setImageModalVisible(false);
+                }}
+              >
+                <FontAwesome name="bookmark" size={16} color="#fff" style={{ marginRight: 6 }} />
+                <Text style={styles.saveInChatModalText}>Save to Chat</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </Modal>
       )}
@@ -454,18 +508,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   bubble: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: 22,
     maxWidth: '100%',
   },
   myBubble: {
-    backgroundColor: COLORS.primary,
-    borderBottomRightRadius: 4,
+    backgroundColor: '#FF2D55',
+    borderBottomRightRadius: 18,
   },
   partnerBubble: {
-    backgroundColor: COLORS.card,
-    borderBottomLeftRadius: 4,
+    backgroundColor: '#1E1E1E',
+    borderBottomLeftRadius: 18,
   },
   mediaImage: {
     width: 200,
@@ -616,5 +670,80 @@ const styles = StyleSheet.create({
   fullImage: {
     width: '100%',
     height: '80%',
+  },
+  viewOnceUnopenedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: 'rgba(255, 42, 85, 0.15)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FF2A55',
+    gap: 8,
+  },
+  viewOnceBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#FF2A55',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  viewOnceBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  viewOnceUnopenedText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  viewOnceOpenedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 12,
+    gap: 8,
+  },
+  viewOnceOpenedText: {
+    color: '#888',
+    fontSize: 13,
+    fontStyle: 'italic',
+  },
+  savedInChatBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    position: 'absolute',
+    bottom: 6,
+    left: 6,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  savedInChatText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  saveInChatModalBtn: {
+    position: 'absolute',
+    bottom: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 25,
+    elevation: 4,
+  },
+  saveInChatModalText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: 'bold',
   },
 });

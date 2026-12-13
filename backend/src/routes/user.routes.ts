@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   updatePartnerNickname,
+  updateProfilePicture,
   updatePingMessage,
   updateFcmToken,
   updateNotificationSettings,
@@ -17,6 +18,7 @@ import { authMiddleware } from "../middleware/auth.middleware";
 const router = Router();
 
 router.get("/partner-status", authMiddleware, getPartnerStatus);
+router.put("/profile-picture", authMiddleware, updateProfilePicture);
 router.put("/partner-nickname", authMiddleware, updatePartnerNickname);
 router.put("/ping-message", authMiddleware, updatePingMessage);
 router.put("/fcm-token", authMiddleware, updateFcmToken);

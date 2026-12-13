@@ -159,3 +159,55 @@ export function getRelationshipStats(
     return null;
   }
 }
+
+export interface DetailedTogetherBreakdown {
+  years: number;
+  months: number;
+  days: number;
+  totalDays: number;
+  totalHours: number;
+  daysUntilAnniversary: number;
+  nextAnniversaryNumber: number;
+}
+
+export function getDetailedTogetherBreakdown(startDate?: string | Date | null): DetailedTogetherBreakdown | null {
+  if (!startDate) return null;
+  try {
+    const start = new Date(startDate);
+    if (isNaN(start.getTime())) return null;
+
+    const now = new Date();
+    const diffMs = Math.max(0, now.getTime() - start.getTime());
+    const totalDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    const totalHours = Math.floor(diffMs / (1000 * 60 * 60));
+
+    let years = now.getFullYear() - start.getFullYear();
+    let months = now.getMonth() - start.getMonth();
+    let days = now.getDate() - start.getDate();
+
+    if (days < 0) {
+      months -= 1;
+      const prevMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+      days += prevMonth.getDate();
+    }
+    if (months < 0) {
+      years -= 1;
+      months += 12;
+    }
+
+    const daysUntilAnniversary = getDaysUntilAnniversary(start);
+    const nextAnniversaryNumber = Math.max(1, years + 1);
+
+    return {
+      years: Math.max(0, years),
+      months: Math.max(0, months),
+      days: Math.max(0, days),
+      totalDays,
+      totalHours,
+      daysUntilAnniversary,
+      nextAnniversaryNumber,
+    };
+  } catch {
+    return null;
+  }
+}

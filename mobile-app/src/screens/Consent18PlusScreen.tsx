@@ -127,14 +127,23 @@ export function Consent18PlusScreen({ navigation }: any) {
         <Text style={styles.infoText}>
           Both partners must agree to enable 18+ content mode. Once enabled, both of you can access intimate features like positions, ideas, and challenges.
         </Text>
-        <Text style={styles.infoText} style={{ marginTop: 8 }}>
+        <Text style={[styles.infoText, { marginTop: 8 }]}>
           Either partner can revoke access at any time.
         </Text>
       </View>
 
       <View style={styles.statusCard}>
         <Text style={styles.statusLabel}>Current Status:</Text>
-        <View style={[styles.statusBadge, styles[`status_${status}` as any]]}>
+        <View
+          style={[
+            styles.statusBadge,
+            status === 'not_requested' && styles.status_not_requested,
+            status === 'pending' && styles.status_pending,
+            status === 'accepted' && styles.status_accepted,
+            status === 'rejected' && styles.status_rejected,
+            status === 'revoked' && styles.status_revoked,
+          ]}
+        >
           <Text style={styles.statusText}>
             {status === 'not_requested' && '⏳ Not Requested'}
             {status === 'pending' && '⏳ Pending'}

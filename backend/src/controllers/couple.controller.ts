@@ -790,3 +790,121 @@ export const toggleChallengeComplete = async (req: any, res: Response) => {
     res.status(500).json({ message: "Failed to toggle challenge completion" });
   }
 };
+
+// ── Game Streak Endpoints ───────────────────────────────────────────────────
+export const getGameStreak = async (req: any, res: Response) => {
+  const userId = req.userId;
+  try {
+    const user = await User.findById(userId);
+    if (!user?.couple_id) {
+      return res.status(400).json({ message: "Not connected to a couple" });
+    }
+
+    const couple = await Couple.findById(user.couple_id);
+    if (!couple) {
+      return res.status(404).json({ message: "Couple not found" });
+    }
+
+    const now = new Date();
+    let currentStreak = couple.gameStreak || 0;
+    if (couple.lastStreakDate) {
+      const diffHours = (now.getTime() - new Date(couple.lastStreakDate).getTime()) / (1000 * 60 * 60);
+      if (diffHours > 48) {
+        currentStreak = 0;
+        couple.gameStreak = 0;
+        await couple.save();
+      }
+    }
+
+    res.json({
+      streak: currentStreak,
+      lastStreakDate: couple.lastStreakDate,
+      streakHistory: couple.streakHistory || [],
+    });
+  } catch (error) {
+    console.error("Error fetching game streak:", error);
+    res.status(500).json({ message: "Failed to fetch streak" });
+  }
+};
+
+export const recordGameCompletion = async (req: any, res: Response) => {
+  const userId = req.userId;
+  try {
+    const user = await User.findById(userId);
+    if (!user?.couple_id) {
+      return res.status(400).json({ message: "Not in a couple" });
+    }
+
+    const couple = await Couple.findById(user.couple_id);
+    if (!couple) {
+      return res.status(404).json({ message: "Couple not found" });
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    let streakHistory = couple.streakHistory || [];
+
+    let todayEntry: any = streakHistory.find((entry: any) => entry.date === todayStr);
+    if (!todayEntry) {
+      todayEntry = { date: todayStr, completedBy: [userId] };
+      streakHistory.push(todayEntry);
+    } else {
+      if (!todayEntry.completedBy.map((id: any) => id.toString()).includes(userId.toString())) {
+        todayEntry.completedBy.push(userId);
+      }
+    }
+
+    let updatedStreak = couple.gameStreak || 0;
+    if (todayEntry.completedBy.length >= 2) {
+      const lastDateStr = couple.lastStreakDate ? new Date(couple.lastStreakDate).toISOString().split('T')[0] : null;
+      if (lastDateStr !== todayStr) {
+        updatedStreak += 1;
+        couple.gameStreak = updatedStreak;
+        couple.lastStreakDate = new Date();
+      }
+    }
+
+    couple.streakHistory = streakHistory;
+    await couple.save();
+
+    const io = getIO();
+    if (io && user.partner_id) {
+      const roomId = getCoupleRoomId(userId, user.partner_id.toString());
+      io.to(roomId).emit("streak_updated", {
+        streak: updatedStreak,
+        lastStreakDate: couple.lastStreakDate,
+      });
+    }
+
+    res.json({
+      streak: updatedStreak,
+      lastStreakDate: couple.lastStreakDate,
+      streakHistory: couple.streakHistory,
+    });
+  } catch (error) {
+    console.error("Error updating streak:", error);
+    res.status(500).json({ message: "Failed to update game streak" });
+  }
+};
+
+export const recoverGameStreak = async (req: any, res: Response) => {
+  const userId = req.userId;
+  try {
+    const user = await User.findById(userId);
+    if (!user?.couple_id) return res.status(400).json({ message: "Not in a couple" });
+
+    const couple = await Couple.findById(user.couple_id);
+    if (!couple) return res.status(404).json({ message: "Couple not found" });
+
+    couple.gameStreak = (couple.gameStreak || 0) + 1;
+    couple.lastStreakDate = new Date();
+    await couple.save();
+
+    res.json({
+      streak: couple.gameStreak,
+      lastStreakDate: couple.lastStreakDate,
+      message: "Streak recovered successfully! 🔥",
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to recover streak" });
+  }
+};

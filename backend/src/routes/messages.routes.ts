@@ -17,6 +17,8 @@ import {
   deleteMessageForMe,
   forwardMessage,
   getUnreadCount,
+  markViewOnceViewed,
+  saveInChat,
 } from '../controllers/messages.controller';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { upload } from '../middleware/uploadMiddleware';
@@ -36,11 +38,13 @@ router.delete('/:messageId', authMiddleware, deleteMessage);
 router.post('/:messageId/reaction', authMiddleware, addReaction);
 router.post('/media', authMiddleware, upload.single('file'), uploadMediaMessage);
 
-// Pinned / Saved / Editing / Forwarding / Delete for me routes
+// Pinned / Saved / View-Once / Editing / Forwarding / Delete for me routes
 router.post('/pin/:messageId', authMiddleware, pinMessage);
 router.delete('/pin/:messageId', authMiddleware, unpinMessage);
 router.post('/save/:messageId', authMiddleware, saveMessage);
 router.delete('/save/:messageId', authMiddleware, unsaveMessage);
+router.post('/:messageId/view-once', authMiddleware, markViewOnceViewed);
+router.post('/:messageId/save-in-chat', authMiddleware, saveInChat);
 router.put('/:messageId', authMiddleware, editMessage);
 router.post('/:messageId/delete-for-me', authMiddleware, deleteMessageForMe);
 router.post('/:messageId/forward', authMiddleware, forwardMessage);

@@ -25,7 +25,10 @@ import {
   toggleIdeaComplete,
   getChallenges,
   toggleChallengeComplete,
-  deleteQuickLoveMessage
+  deleteQuickLoveMessage,
+  getGameStreak,
+  recordGameCompletion,
+  recoverGameStreak
 } from "../controllers/couple.controller";
 import { authMiddleware } from "../middleware/auth.middleware";
 
@@ -71,5 +74,10 @@ router.post("/ideas/:ideaId/complete", authMiddleware, toggleIdeaComplete);
 // Couple Challenges
 router.get("/challenges", authMiddleware, getChallenges);
 router.post("/challenges/:challengeId/complete", authMiddleware, toggleChallengeComplete);
+
+// Daily Game Streak
+router.get("/streak", authMiddleware, getGameStreak);
+router.post("/streak/complete", authMiddleware, recordGameCompletion);
+router.post("/streak/recover", authMiddleware, recoverGameStreak);
 
 export default router;

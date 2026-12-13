@@ -57,6 +57,18 @@ const messageSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    is_view_once: {
+      type: Boolean,
+      default: false,
+    },
+    is_viewed: {
+      type: Boolean,
+      default: false,
+    },
+    saved_in_chat: {
+      type: Boolean,
+      default: false,
+    },
     is_saved_by: [{
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

@@ -27,6 +27,20 @@ const coupleSchema = new mongoose.Schema(
       type: Number,
       default: 75,
     },
+    gameStreak: {
+      type: Number,
+      default: 0,
+    },
+    lastStreakDate: {
+      type: Date,
+      default: null,
+    },
+    streakHistory: [
+      {
+        date: String,
+        completedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+      },
+    ],
   },
   {
     timestamps: true,

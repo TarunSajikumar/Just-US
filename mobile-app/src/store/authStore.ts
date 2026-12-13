@@ -61,6 +61,7 @@ interface AuthState {
   setPartnerNickname: (nickname: string) => void;
   setPartnerPingMessage: (message: string) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
+  updateUserProfilePicture: (pictureUrl: string | null) => void;
   refreshUser: () => Promise<void>;
   logout: () => void;
 }
@@ -84,6 +85,10 @@ export const useAuthStore = create<AuthState>()(
       setPartnerNickname: (partnerNickname) => set({ partnerNickname }),
       setPartnerPingMessage: (partnerPingMessage) => set({ partnerPingMessage }),
       setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
+      updateUserProfilePicture: (pictureUrl) =>
+        set((state) => ({
+          user: state.user ? { ...state.user, profile_picture: pictureUrl } : state.user,
+        })),
       refreshUser: async () => {
         const { authService } = await import('../services/authService');
         await authService.me();

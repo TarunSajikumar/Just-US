@@ -17,11 +17,18 @@ import {
   StatusBar,
   Vibration,
   Linking,
+  Keyboard,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TAB_BAR_HEIGHT, NOTCH_H } from '../../components/EnhancedTabBar';
 import { COLORS } from '../../theme/colors';
 import { ChatHeader } from '../../components/chat/ChatHeader';
 import { MessageBubble } from '../../components/chat/MessageBubble';
 import { ChatInput } from '../../components/chat/ChatInput';
+import { CoupleMiniGamesModal } from '../../components/chat/CoupleMiniGamesModal';
+import { ChatProfileModal } from '../../components/chat/ChatProfileModal';
+import { ThumbKissModal } from '../../components/ThumbKissModal';
+import { StreakModal } from '../../components/StreakModal';
 import { socketService } from '../../services/socket';
 import { useAuthStore } from '../../store/authStore';
 import { messageService, ChatMessage } from '../../services/messageService';
@@ -209,6 +216,19 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
 export default function ChatScreen({ navigation }: any) {
   const { user, partner } = useAuthStore();
   const partnerId = partner?.id || partner?._id;
+  const insets = useSafeAreaInsets();
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s = Keyboard.addListener(showEvt, () => setIsKeyboardOpen(true));
+    const h = Keyboard.addListener(hideEvt, () => setIsKeyboardOpen(false));
+    return () => {
+      s.remove();
+      h.remove();
+    };
+  }, []);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -240,6 +260,14 @@ export default function ChatScreen({ navigation }: any) {
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [savedMessages, setSavedMessages] = useState<ChatMessage[]>([]);
   const [isSavedMessagesVisible, setIsSavedMessagesVisible] = useState(false);
+
+  // Snapchat View-Once & Mini Games & Us Profile & Streak states
+  const [isViewOnceMode, setIsViewOnceMode] = useState(false);
+  const [isMiniGamesVisible, setIsMiniGamesVisible] = useState(false);
+  const [isProfileModalVisible, setIsProfileModalVisible] = useState(false);
+  const [isThumbKissVisible, setIsThumbKissVisible] = useState(false);
+  const [isStreakVisible, setIsStreakVisible] = useState(false);
+  const [incomingGameMove, setIncomingGameMove] = useState<any>(null);
 
   const flatListRef = useRef<FlatList>(null);
   const shouldScrollToEnd = useRef(true);
@@ -547,6 +575,33 @@ export default function ChatScreen({ navigation }: any) {
           );
         }
       });
+
+      // View Once Opened (Snapchat view-once sync)
+      socketService.onMessageViewed(({ messageId }) => {
+        if (!isMounted.current) return;
+        setMessages((prev) =>
+          Array.isArray(prev)
+            ? prev.map((msg) => msg.id === messageId ? { ...msg, is_viewed: true } : msg)
+            : []
+        );
+      });
+
+      // Save in chat (Snapchat save to chat sync)
+      socketService.onMessageSavedInChat(({ messageId }) => {
+        if (!isMounted.current) return;
+        setMessages((prev) =>
+          Array.isArray(prev)
+            ? prev.map((msg) => msg.id === messageId ? { ...msg, saved_in_chat: true } : msg)
+            : []
+        );
+      });
+
+      // Live game moves
+      socketService.onGameMove((moveData) => {
+        if (!isMounted.current) return;
+        setIncomingGameMove(moveData);
+        setIsMiniGamesVisible(true);
+      });
     };
 
     setupSocket();
@@ -670,15 +725,78 @@ export default function ChatScreen({ navigation }: any) {
     [partnerId, user?.id]
   );
 
+  // ─── View Once & Save In Chat Handlers ─────────────────────────────────────
+  const handleViewOnceOpened = useCallback(async (messageId: string) => {
+    if (!partnerId) return;
+    try {
+      await messageService.markViewOnceViewed(messageId);
+      socketService.viewOnceOpened(messageId, partnerId);
+      setMessages(prev => prev.map(m => m.id === messageId ? { ...m, is_viewed: true } : m));
+    } catch (err) {
+      console.error('Failed to mark view once opened:', err);
+    }
+  }, [partnerId]);
+
+  const handleSaveInChat = useCallback(async (messageId: string) => {
+    if (!partnerId) return;
+    try {
+      await messageService.saveInChat(messageId);
+      socketService.saveInChat(messageId, partnerId);
+      setMessages(prev => prev.map(m => m.id === messageId ? { ...m, saved_in_chat: true } : m));
+      Toast.show({ type: 'success', text1: 'Saved to Chat! 💾' });
+    } catch (err) {
+      console.error('Failed to save in chat:', err);
+      Toast.show({ type: 'error', text1: 'Failed to save photo' });
+    }
+  }, [partnerId]);
+
   // ─── Send Media / Document ─────────────────────────────────────────────────
   const handleSendMedia = useCallback(() => {
     Alert.alert('Send Attachment', 'Choose media type', [
-      { text: 'Photo', onPress: () => pickMedia('photo') },
-      { text: 'Video', onPress: () => pickMedia('video') },
-      { text: 'Document', onPress: () => pickDocument() },
+      { text: 'Take Photo 📷', onPress: () => captureCameraPhoto() },
+      { text: 'Photo Gallery 🖼️', onPress: () => pickMedia('photo') },
+      { text: 'Video 🎥', onPress: () => pickMedia('video') },
+      { text: 'Document 📄', onPress: () => pickDocument() },
       { text: 'Cancel', style: 'cancel' },
     ]);
-  }, []);
+  }, [isViewOnceMode]);
+
+  const captureCameraPhoto = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Toast.show({ type: 'error', text1: 'Camera permission required' });
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets && result.assets[0] && partnerId) {
+      setIsSendingMedia(true);
+      try {
+        const mediaMessage = await messageService.sendMedia(
+          partnerId,
+          result.assets[0].uri,
+          'photo',
+          isViewOnceMode
+        );
+        if (isMounted.current) {
+          setMessages((prev) => [...prev, mediaMessage]);
+          socketService.sendMedia(partnerId, mediaMessage);
+          if (isViewOnceMode) setIsViewOnceMode(false);
+        }
+        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+      } catch (error) {
+        Toast.show({ type: 'error', text1: 'Failed to send photo' });
+      } finally {
+        if (isMounted.current) {
+          setIsSendingMedia(false);
+        }
+      }
+    }
+  };
 
   const pickMedia = async (type: 'photo' | 'video') => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -702,13 +820,15 @@ export default function ChatScreen({ navigation }: any) {
           const mediaMessage = await messageService.sendMedia(
             partnerId,
             asset.uri,
-            type
+            type,
+            isViewOnceMode
           );
           if (isMounted.current) {
             setMessages((prev) => [...prev, mediaMessage]);
             socketService.sendMedia(partnerId, mediaMessage);
           }
         }
+        if (isViewOnceMode) setIsViewOnceMode(false);
         setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
       } catch (error) {
         Toast.show({ type: 'error', text1: 'Failed to send media' });
@@ -1104,6 +1224,13 @@ export default function ChatScreen({ navigation }: any) {
             isVoice={item.is_voice}
             voiceDuration={item.voice_duration}
             isPlaying={isPlayingVoice === item.id}
+            isPinned={isPinned}
+            isSaved={isSaved}
+            isViewOnce={item.is_view_once}
+            isViewed={item.is_viewed}
+            savedInChat={item.saved_in_chat}
+            onViewOnceOpened={() => handleViewOnceOpened(item.id)}
+            onSaveInChat={() => handleSaveInChat(item.id)}
             onPlayVoice={() => {
               if (item.media_url) {
                 playVoiceMessage(item.id, item.media_url);
@@ -1125,8 +1252,6 @@ export default function ChatScreen({ navigation }: any) {
             onSelect={() => toggleMessageSelection(item.id)}
             isSelectionMode={isSelectionMode}
             isEdited={item.is_edited}
-            isPinned={isPinned}
-            isSaved={isSaved}
           />
         </View>
       );
@@ -1135,7 +1260,7 @@ export default function ChatScreen({ navigation }: any) {
       pinnedMessages, savedMessages, isPlayingVoice, playVoiceMessage,
       handlePinMessage, handleUnpinMessage, handleSaveMessage, handleUnsaveMessage,
       handleShareMessage, handleCopyMessage, handleForwardMessage, handleEditMessage,
-      selectedMessages, toggleMessageSelection, isSelectionMode]
+      selectedMessages, toggleMessageSelection, isSelectionMode, handleViewOnceOpened, handleSaveInChat]
   );
 
   if (!partnerId) {
@@ -1305,6 +1430,17 @@ export default function ChatScreen({ navigation }: any) {
           isSending={isSending}
           voiceRecorder={<VoiceRecorder onSendVoice={handleSendVoice} />}
         />
+        {!isKeyboardOpen && (
+          <View
+            style={{
+              height:
+                TAB_BAR_HEIGHT +
+                NOTCH_H +
+                (insets.bottom > 0 ? insets.bottom : Platform.OS === 'ios' ? 20 : 10),
+              backgroundColor: '#000000',
+            }}
+          />
+        )}
       </KeyboardAvoidingView>
 
       {/* ─── Search Modal ─────────────────────────────────────── */}
@@ -1488,12 +1624,52 @@ export default function ChatScreen({ navigation }: any) {
           </Animated.View>
         </View>
       )}
+
+      {/* ─── Couple Mini Games Modal ───────────────────────────── */}
+      <CoupleMiniGamesModal
+        visible={isMiniGamesVisible}
+        onClose={() => setIsMiniGamesVisible(false)}
+        partnerName={partner?.name || 'Partner'}
+        onSendGameMessage={(msg) => handleSend(msg)}
+        socketGameMove={(gameType, gameState) => partnerId && socketService.sendGameMove(partnerId, gameType, gameState)}
+        incomingGameMove={incomingGameMove}
+        onOpenQuestionPacks={() => navigation.navigate('QuestionPacks')}
+        onOpenThumbKiss={() => setIsThumbKissVisible(true)}
+        onOpenStreak={() => setIsStreakVisible(true)}
+      />
+
+      {/* ─── Us Chat Profile Modal ─────────────────────────────── */}
+      <ChatProfileModal
+        visible={isProfileModalVisible}
+        onClose={() => setIsProfileModalVisible(false)}
+        partnerName={partner?.name || 'Partner'}
+        isOnline={isPartnerOnline}
+        lastSeen={partnerLastSeen || partner?.lastSeen}
+        messages={messages}
+        onOpenMiniGames={() => setIsMiniGamesVisible(true)}
+      />
+
+      {/* ─── Thumb Kiss Modal ───────────────────────────────────── */}
+      <ThumbKissModal
+        visible={isThumbKissVisible}
+        onClose={() => setIsThumbKissVisible(false)}
+        partnerName={partner?.name || 'Partner'}
+        partnerId={partnerId}
+        onSendChatMessage={(msg) => handleSend(msg)}
+      />
+
+      {/* ─── Daily Game Streak Modal ────────────────────────────── */}
+      <StreakModal
+        visible={isStreakVisible}
+        onClose={() => setIsStreakVisible(false)}
+        onStartActivity={() => setIsMiniGamesVisible(true)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
+  container: { flex: 1, backgroundColor: '#000000' },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
   emptyTitle: { color: '#fff', fontSize: 18, fontWeight: 'bold', marginTop: 16 },
   emptyText: { color: COLORS.subtext, fontSize: 14, textAlign: 'center', marginTop: 8 },

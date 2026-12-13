@@ -1,21 +1,30 @@
 /**
- * EnhancedTabBar — Curved Notch Style (Transparent Glass Dark Theme)
+ * EnhancedTabBar — Sculpted Floating Wing-Arch Glass Dock
  *
- * Design: Floating pill-shaped transparent glass tab bar with a smooth
- * curved notch at the top-center that elevates the Home FAB button.
- * Matches the reference image but in a dark transparent aesthetic.
+ * Floating (`position: 'absolute', bottom: 0`) dark-glass bottom navigation bar
+ * shaped as a continuous sweeping arch across its entire width, with rounded
+ * capsule ends and 5 circular tabs that step smoothly upward along the contour
+ * toward the elevated center Home Heart jewel.
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  Dimensions,
   Pressable,
   Platform,
+  Keyboard,
+  useWindowDimensions,
 } from 'react-native';
-import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
+import Svg, {
+  Path,
+  Defs,
+  LinearGradient as SvgLinearGradient,
+  RadialGradient as SvgRadialGradient,
+  Stop,
+  Ellipse,
+} from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   useSharedValue,
@@ -23,6 +32,8 @@ import Animated, {
   withSpring,
   withTiming,
   withSequence,
+  interpolate,
+  interpolateColor,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -32,59 +43,118 @@ import {
   Settings,
   Heart,
 } from 'lucide-react-native';
-import { COLORS } from '../theme/colors';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-const { width: W } = Dimensions.get('window');
-const BAR_H = 64;           // flat bar height
-const NOTCH_H = 30;         // how high the notch peak rises above bar top
-const NOTCH_W = W * 0.30;   // width of the curved notch area
-const CORNER_R = 24;        // pill corner radius
-const FAB_SIZE = 54;        // center home FAB diameter
-const TAB_W = W / 5;        // each tab width
-const SVG_H = BAR_H + NOTCH_H; // total height of the SVG shape
+// ─── Layout Constants ─────────────────────────────────────────────────────────
+export const TAB_BAR_HEIGHT = 72;
+export const NOTCH_H = 30;
+const SVG_H = TAB_BAR_HEIGHT + NOTCH_H; // 102px
 
-// ─── Build SVG Path ───────────────────────────────────────────────────────────
-// Creates a pill shape with a smooth upward curved bump at the top center.
-// Coordinates: y=0 is at the PEAK of the bump, y=NOTCH_H is the flat bar top.
-function buildNotchPath(): string {
-  const cx = W / 2;
-  const nw2 = NOTCH_W / 2;          // half notch width
-  const ctrl = nw2 * 0.52;          // cubic bezier control magnitude
-  const topY = NOTCH_H;             // bar's flat top y-coordinate
-  const botY = NOTCH_H + BAR_H;     // bar's bottom y-coordinate
+const DOCK_MARGIN_X = 10;
+const DOCK_BOTTOM = SVG_H - 4; // 98px (4px floating clearance above safe area)
+const SHOULDER_Y = 36;         // Top contour Y at the outer shoulders
+const PEAK_Y = 2;              // Top contour Y at center peak
+const TOP_CAP_R = 26;          // Top-left / top-right corner radius
+const BOT_CAP_R = 24;          // Bottom-left / bottom-right corner radius
+const ARCH_POWER = 1.35;       // Gently tapered dome profile matching sketch
 
-  return [
-    // Start bottom-left after corner arc
-    `M ${CORNER_R} ${botY}`,
-    // Bottom-left rounded corner
-    `Q 0 ${botY} 0 ${botY - CORNER_R}`,
-    // Left side up
-    `L 0 ${topY + CORNER_R}`,
-    // Top-left rounded corner
-    `Q 0 ${topY} ${CORNER_R} ${topY}`,
-    // Top-left flat edge going toward notch
-    `L ${cx - nw2 - ctrl} ${topY}`,
-    // Smooth cubic bezier up into the notch (left side of bump)
-    `C ${cx - nw2} ${topY} ${cx - ctrl * 0.4} 0 ${cx} 0`,
-    // Smooth cubic bezier back down (right side of bump)
-    `C ${cx + ctrl * 0.4} 0 ${cx + nw2} ${topY} ${cx + nw2 + ctrl} ${topY}`,
-    // Top-right flat edge
-    `L ${W - CORNER_R} ${topY}`,
-    // Top-right rounded corner
-    `Q ${W} ${topY} ${W} ${topY + CORNER_R}`,
-    // Right side down
-    `L ${W} ${botY - CORNER_R}`,
-    // Bottom-right rounded corner
-    `Q ${W} ${botY} ${W - CORNER_R} ${botY}`,
-    // Close
-    `Z`,
-  ].join(' ');
+const CIRCLE_SIZE = 36;        // Side circular medallion diameter
+const FAB_SIZE = 50;           // Center Home Heart jewel diameter
+const FAB_TOP = PEAK_Y + 6;    // 8px from top peak
+
+const ACTIVE_COLOR = '#FF5C97';
+const INACTIVE_COLOR = 'rgba(255, 255, 255, 0.58)';
+
+// ─── Arch Curve Mathematics ───────────────────────────────────────────────────
+function getArchMetrics(width: number) {
+  const left = DOCK_MARGIN_X;
+  const right = Math.max(width - DOCK_MARGIN_X, left + 120);
+  const cx = width / 2;
+  const slopeStart = left + TOP_CAP_R;
+  const slopeEnd = right - TOP_CAP_R;
+  const halfSpan = Math.max(cx - slopeStart, 1);
+  const innerPad = 10;
+  const rowLeft = left + innerPad;
+  const rowWidth = Math.max(right - left - innerPad * 2, 100);
+
+  return { left, right, cx, slopeStart, slopeEnd, halfSpan, rowLeft, rowWidth };
 }
 
-const NOTCH_PATH = buildNotchPath();
+/** Exact top-rim Y at horizontal coordinate `x` along the sweeping arch. */
+function evalArchY(x: number, cx: number, halfSpan: number): number {
+  const t = Math.min(Math.max(Math.abs(x - cx) / halfSpan, 0), 1);
+  const base = 0.5 * (1 + Math.cos(Math.PI * t));
+  const lift = Math.pow(base, ARCH_POWER);
+  return SHOULDER_Y - (SHOULDER_Y - PEAK_Y) * lift;
+}
 
-// ─── Icon helper ─────────────────────────────────────────────────────────────
+/** Derivative dy/dx of evalArchY for smooth Hermite-to-Bezier segments. */
+function evalArchSlope(x: number, cx: number, halfSpan: number): number {
+  const raw = (x - cx) / halfSpan;
+  const t = Math.min(Math.max(Math.abs(raw), 0), 1);
+  if (t <= 0 || t >= 1) return 0;
+
+  const base = 0.5 * (1 + Math.cos(Math.PI * t));
+  if (base <= 1e-6) return 0;
+
+  const dLiftDt =
+    ARCH_POWER *
+    Math.pow(base, ARCH_POWER - 1) *
+    (-0.5 * Math.PI * Math.sin(Math.PI * t));
+  const dyDt = -(SHOULDER_Y - PEAK_Y) * dLiftDt;
+  const sign = raw >= 0 ? 1 : -1;
+  return (dyDt * sign) / halfSpan;
+}
+
+/** Builds closed dock path + open top-arch highlight path with exact tangents. */
+function buildBarPaths(width: number) {
+  const { left, right, cx, slopeStart, slopeEnd, halfSpan } = getArchMetrics(width);
+
+  // Sample 8 equal intervals across the sweeping arch using Hermite cubic Beziers
+  const segments = 8;
+  const knots: { x: number; y: number; m: number }[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const x = slopeStart + ((slopeEnd - slopeStart) * i) / segments;
+    knots.push({
+      x,
+      y: evalArchY(x, cx, halfSpan),
+      m: evalArchSlope(x, cx, halfSpan),
+    });
+  }
+
+  const archCommands: string[] = [];
+  for (let i = 0; i < segments; i++) {
+    const p0 = knots[i];
+    const p1 = knots[i + 1];
+    const dx = (p1.x - p0.x) / 3;
+    const c1x = p0.x + dx;
+    const c1y = p0.y + p0.m * dx;
+    const c2x = p1.x - dx;
+    const c2y = p1.y - p1.m * dx;
+    archCommands.push(
+      `C ${c1x.toFixed(2)} ${c1y.toFixed(2)} ${c2x.toFixed(2)} ${c2y.toFixed(2)} ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+    );
+  }
+
+  const topArchPath = [
+    `M ${left} ${SHOULDER_Y + TOP_CAP_R}`,
+    `Q ${left} ${SHOULDER_Y} ${slopeStart} ${SHOULDER_Y}`,
+    ...archCommands,
+    `Q ${right} ${SHOULDER_Y} ${right} ${SHOULDER_Y + TOP_CAP_R}`,
+  ].join(' ');
+
+  const dockOutlinePath = [
+    topArchPath,
+    `L ${right} ${DOCK_BOTTOM - BOT_CAP_R}`,
+    `Q ${right} ${DOCK_BOTTOM} ${right - BOT_CAP_R} ${DOCK_BOTTOM}`,
+    `L ${left + BOT_CAP_R} ${DOCK_BOTTOM}`,
+    `Q ${left} ${DOCK_BOTTOM} ${left} ${DOCK_BOTTOM - BOT_CAP_R}`,
+    'Z',
+  ].join(' ');
+
+  return { topArchPath, dockOutlinePath };
+}
+
+// ─── Icon Helper ──────────────────────────────────────────────────────────────
 function TabIcon({
   name,
   color,
@@ -96,190 +166,416 @@ function TabIcon({
   size: number;
   isFocused: boolean;
 }) {
-  const w = isFocused ? 2.3 : 1.8;
+  const strokeWidth = isFocused ? 2.25 : 1.8;
   switch (name) {
-    case 'Gallery':  return <ImageIcon   color={color} size={size} strokeWidth={w} />;
-    case 'Chat':     return <MessageSquare color={color} size={size} strokeWidth={w} />;
-    case 'Timeline': return <Clock        color={color} size={size} strokeWidth={w} />;
-    case 'Settings': return <Settings     color={color} size={size} strokeWidth={w} />;
-    default:         return <Heart        color={color} size={size} strokeWidth={w} fill={isFocused ? color : 'transparent'} />;
+    case 'Gallery':
+      return <ImageIcon color={color} size={size} strokeWidth={strokeWidth} />;
+    case 'Chat':
+      return <MessageSquare color={color} size={size} strokeWidth={strokeWidth} />;
+    case 'Timeline':
+      return <Clock color={color} size={size} strokeWidth={strokeWidth} />;
+    case 'Settings':
+      return <Settings color={color} size={size} strokeWidth={strokeWidth} />;
+    default:
+      return (
+        <Heart
+          color={color}
+          size={size}
+          strokeWidth={strokeWidth}
+          fill={isFocused ? color : 'transparent'}
+        />
+      );
   }
 }
 
-// ─── Regular Tab Button ───────────────────────────────────────────────────────
+// ─── Circular Side Tab Button (Stepped Along Arch) ────────────────────────────
 function TabButton({
   route,
   isFocused,
   navigation,
   label,
+  tabWidth,
+  orbTop,
 }: {
   route: any;
   isFocused: boolean;
   navigation: any;
   label: string;
+  tabWidth: number;
+  orbTop: number;
 }) {
-  const iconScale  = useSharedValue(isFocused ? 1.1 : 0.95);
-  const iconShift  = useSharedValue(isFocused ? -3 : 0);
-  const dotOpacity = useSharedValue(isFocused ? 1 : 0);
-  const dotScale   = useSharedValue(isFocused ? 1 : 0);
+  const focusAnim = useSharedValue(isFocused ? 1 : 0);
+  const pressScale = useSharedValue(1);
 
   useEffect(() => {
-    iconScale.value  = withSpring(isFocused ? 1.1 : 0.95, { damping: 14, stiffness: 140 });
-    iconShift.value  = withSpring(isFocused ? -3 : 0,     { damping: 14, stiffness: 140 });
-    dotOpacity.value = withTiming(isFocused ? 1 : 0,      { duration: 200 });
-    dotScale.value   = withSpring(isFocused ? 1 : 0,      { damping: 12, stiffness: 150 });
-  }, [isFocused]);
+    focusAnim.value = withSpring(isFocused ? 1 : 0, {
+      damping: 15,
+      stiffness: 170,
+    });
+  }, [isFocused, focusAnim]);
 
-  const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: iconScale.value }, { translateY: iconShift.value }],
+  const circleStyle = useAnimatedStyle(() => ({
+    transform: [
+      { scale: interpolate(focusAnim.value, [0, 1], [0.96, 1.07]) * pressScale.value },
+      { translateY: interpolate(focusAnim.value, [0, 1], [0, -2.5]) },
+    ],
+    backgroundColor: interpolateColor(
+      focusAnim.value,
+      [0, 1],
+      ['rgba(255, 255, 255, 0.055)', 'rgba(255, 92, 151, 0.2)'],
+    ),
+    borderColor: interpolateColor(
+      focusAnim.value,
+      [0, 1],
+      ['rgba(255, 255, 255, 0.19)', 'rgba(255, 118, 170, 0.8)'],
+    ),
   }));
-  const dotStyle = useAnimatedStyle(() => ({
-    opacity: dotOpacity.value,
-    transform: [{ scale: dotScale.value }],
+
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: focusAnim.value,
+    transform: [{ scale: interpolate(focusAnim.value, [0, 1], [0.65, 1.15]) }],
+  }));
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    opacity: focusAnim.value,
+    transform: [{ scaleX: interpolate(focusAnim.value, [0, 1], [0.2, 1]) }],
   }));
 
   const handlePress = () => {
-    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name);
+    const event = navigation.emit({
+      type: 'tabPress',
+      target: route.key,
+      canPreventDefault: true,
+    });
+    if (!isFocused && !event.defaultPrevented) {
+      navigation.navigate(route.name);
+    }
   };
 
-  const color = isFocused ? '#FF4F8B' : 'rgba(255,255,255,0.42)';
+  const color = isFocused ? ACTIVE_COLOR : INACTIVE_COLOR;
 
   return (
     <Pressable
       onPress={handlePress}
-      style={[styles.tabButton, { width: TAB_W }]}
-      android_ripple={{ color: 'rgba(255,79,139,0.15)', borderless: true, radius: 28 }}
+      onPressIn={() => {
+        pressScale.value = withSpring(0.91, { damping: 14, stiffness: 280 });
+      }}
+      onPressOut={() => {
+        pressScale.value = withSpring(1, { damping: 14, stiffness: 240 });
+      }}
+      style={[styles.tabButton, { width: tabWidth, paddingTop: orbTop }]}
+      android_ripple={{ color: 'rgba(255, 92, 151, 0.14)', borderless: true, radius: 30 }}
     >
-      <Animated.View style={[styles.iconBox, iconStyle]}>
-        <TabIcon name={route.name} color={color} size={23} isFocused={isFocused} />
-      </Animated.View>
+      <View style={styles.circleSlot}>
+        <Animated.View style={[styles.activeCircleGlow, glowStyle]} pointerEvents="none" />
+        <Animated.View style={[styles.circleRing, circleStyle]}>
+          {/* Subtle top inner glass specular arc */}
+          <View style={styles.circleInnerSheen} pointerEvents="none" />
+          <TabIcon name={route.name} color={color} size={18} isFocused={isFocused} />
+        </Animated.View>
+      </View>
 
-      {/* Active dot indicator */}
-      <Animated.View style={[styles.activeDot, dotStyle]} />
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.tabLabel,
+          {
+            color,
+            fontWeight: isFocused ? '700' : '600',
+          },
+        ]}
+      >
+        {label}
+      </Text>
 
-      <Text style={[styles.tabLabel, { color }]}>{label}</Text>
+      <Animated.View style={[styles.activePill, indicatorStyle]} pointerEvents="none" />
     </Pressable>
   );
 }
 
-// ─── Center Home FAB ──────────────────────────────────────────────────────────
+// ─── Center Home FAB (Elevated 3D Heart Medallion at Peak of Arch) ─────────────
 function HomeFAB({
   route,
   isFocused,
   navigation,
+  label,
+  tabWidth,
 }: {
   route: any;
   isFocused: boolean;
   navigation: any;
+  label: string;
+  tabWidth: number;
 }) {
-  // Heartbeat pulse
-  const fabScale  = useSharedValue(1);
+  const beatScale = useSharedValue(1);
+  const focusScale = useSharedValue(isFocused ? 1 : 0.94);
+  const pressScale = useSharedValue(1);
   const ringScale = useSharedValue(1);
   const ringAlpha = useSharedValue(0);
+  const activeAnim = useSharedValue(isFocused ? 1 : 0);
+
+  useEffect(() => {
+    focusScale.value = withSpring(isFocused ? 1 : 0.94, { damping: 14, stiffness: 150 });
+    activeAnim.value = withTiming(isFocused ? 1 : 0, { duration: 220 });
+  }, [isFocused, focusScale, activeAnim]);
 
   useEffect(() => {
     const beat = () => {
-      fabScale.value = withSequence(
-        withSpring(1.13, { damping: 5, stiffness: 220 }),
-        withSpring(1.0,  { damping: 5, stiffness: 220 }),
-        withSpring(1.07, { damping: 5, stiffness: 220 }),
-        withSpring(1.0,  { damping: 7, stiffness: 180 }),
+      beatScale.value = withSequence(
+        withSpring(1.08, { damping: 6, stiffness: 220 }),
+        withSpring(1.0, { damping: 7, stiffness: 200 }),
+        withSpring(1.045, { damping: 6, stiffness: 220 }),
+        withSpring(1.0, { damping: 8, stiffness: 180 }),
       );
       ringScale.value = withSequence(
-        withTiming(1,    { duration: 0 }),
-        withTiming(1.65, { duration: 700 }),
+        withTiming(0.92, { duration: 0 }),
+        withTiming(1.24, { duration: 750 }),
       );
       ringAlpha.value = withSequence(
-        withTiming(0.6, { duration: 80 }),
-        withTiming(0,   { duration: 620 }),
+        withTiming(isFocused ? 0.52 : 0.22, { duration: 90 }),
+        withTiming(0, { duration: 660 }),
       );
     };
-    beat();
-    const id = setInterval(beat, 2500);
-    return () => clearInterval(id);
-  }, []);
 
-  const fabStyle  = useAnimatedStyle(() => ({ transform: [{ scale: fabScale.value }] }));
+    beat();
+    const id = setInterval(beat, 2600);
+    return () => clearInterval(id);
+  }, [isFocused, beatScale, ringScale, ringAlpha]);
+
+  const fabStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: beatScale.value * focusScale.value * pressScale.value }],
+  }));
+
   const ringStyle = useAnimatedStyle(() => ({
     transform: [{ scale: ringScale.value }],
     opacity: ringAlpha.value,
   }));
 
+  const ambientHaloStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(activeAnim.value, [0, 1], [0.22, 0.56]),
+    transform: [{ scale: interpolate(activeAnim.value, [0, 1], [0.92, 1.06]) }],
+  }));
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    opacity: activeAnim.value,
+    transform: [{ scaleX: interpolate(activeAnim.value, [0, 1], [0.2, 1]) }],
+  }));
+
   const handlePress = () => {
-    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name);
+    const event = navigation.emit({
+      type: 'tabPress',
+      target: route.key,
+      canPreventDefault: true,
+    });
+    if (!isFocused && !event.defaultPrevented) {
+      navigation.navigate(route.name);
+    }
   };
+
+  const labelColor = isFocused ? ACTIVE_COLOR : INACTIVE_COLOR;
 
   return (
     <Pressable
       onPress={handlePress}
-      style={[styles.fabWrapper, { width: TAB_W }]}
+      onPressIn={() => {
+        pressScale.value = withSpring(0.9, { damping: 14, stiffness: 280 });
+      }}
+      onPressOut={() => {
+        pressScale.value = withSpring(1, { damping: 14, stiffness: 240 });
+      }}
+      style={[styles.fabWrapper, { width: tabWidth }]}
     >
-      {/* Expanding pulse ring */}
-      <Animated.View style={[styles.fabRing, ringStyle]} />
+      <View style={styles.fabAnchor}>
+        <Animated.View style={[styles.fabAmbientHalo, ambientHaloStyle]} pointerEvents="none" />
+        <Animated.View style={[styles.fabRing, ringStyle]} pointerEvents="none" />
 
-      {/* The FAB button */}
-      <Animated.View style={[styles.fabBodyWrap, fabStyle]}>
-        <LinearGradient
-          colors={['#FF6BAE', '#FF1A5E', '#C21050']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.fabBody}
-        >
-          {/* Inner border shimmer */}
-          <View style={styles.fabInnerBorder} />
-          <Heart color="#fff" size={25} fill="#fff" strokeWidth={1.5} />
-        </LinearGradient>
-      </Animated.View>
+        {/* Outer circular framing ring inspired by the sketch */}
+        <Animated.View style={[styles.fabOuterFrame, fabStyle]}>
+          <LinearGradient
+            colors={
+              isFocused
+                ? ['#FF74AC', '#FF2668', '#C60E4D']
+                : ['#EC5B93', '#D9225B', '#A31042']
+            }
+            start={{ x: 0.15, y: 0 }}
+            end={{ x: 0.85, y: 1 }}
+            style={styles.fabBody}
+          >
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0.36)', 'rgba(255, 255, 255, 0.0)']}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 0.55 }}
+              style={styles.fabSheen}
+              pointerEvents="none"
+            />
+            <View style={styles.fabRim} pointerEvents="none" />
+            <Heart
+              color="#FFFFFF"
+              size={22}
+              fill="#FFFFFF"
+              strokeWidth={1.5}
+              style={styles.fabHeartIcon}
+            />
+          </LinearGradient>
+        </Animated.View>
+      </View>
 
-      {/* Label */}
-      <Text style={[styles.tabLabel, { color: isFocused ? '#FF4F8B' : 'rgba(255,255,255,0.42)', marginTop: 5 }]}>
-        Home
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.tabLabel,
+          {
+            color: labelColor,
+            fontWeight: isFocused ? '700' : '600',
+            marginTop: 4,
+          },
+        ]}
+      >
+        {label}
       </Text>
+
+      <Animated.View style={[styles.activePill, indicatorStyle]} pointerEvents="none" />
     </Pressable>
   );
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function EnhancedTabBar({ state, descriptors, navigation }: any) {
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const bottomPad = insets.bottom > 0 ? insets.bottom : (Platform.OS === 'ios' ? 20 : 10);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const bottomPad = insets.bottom > 0 ? insets.bottom : Platform.OS === 'ios' ? 20 : 10;
+  const totalHeight = SVG_H + bottomPad;
+
+  const metrics = useMemo(() => getArchMetrics(width), [width]);
+  const routeCount = Math.max(state.routes.length, 1);
+  const tabWidth = metrics.rowWidth / routeCount;
+
+  const { topArchPath, dockOutlinePath } = useMemo(() => buildBarPaths(width), [width]);
+
+  if (keyboardVisible) {
+    return null;
+  }
 
   return (
-    <View style={[styles.outerWrap, { paddingBottom: bottomPad }]}>
-      {/* ── SVG background shape (curved notch pill) ── */}
-      <View style={styles.svgWrap} pointerEvents="none">
-        <Svg width={W} height={SVG_H}>
+    <View
+      pointerEvents="box-none"
+      style={[styles.outerWrap, { width, height: totalHeight }]}
+    >
+      {/* Floating Sculpted Wing-Arch Glass Dock */}
+      <View style={[styles.svgWrap, { width, height: SVG_H }]} pointerEvents="none">
+        <Svg width={width} height={SVG_H}>
           <Defs>
-            {/* Subtle top-edge glow stroke gradient */}
-            <SvgLinearGradient id="borderGrad" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0"   stopColor="#FF4F8B" stopOpacity="0.05" />
-              <Stop offset="0.4" stopColor="#FF4F8B" stopOpacity="0.35" />
-              <Stop offset="0.5" stopColor="#FF6BB0" stopOpacity="0.55" />
-              <Stop offset="0.6" stopColor="#FF4F8B" stopOpacity="0.35" />
-              <Stop offset="1"   stopColor="#FF4F8B" stopOpacity="0.05" />
+            {/* Deep sculpted obsidian-plum glass gradient */}
+            <SvgLinearGradient id="dockFillGrad" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#1B1726" stopOpacity="0.95" />
+              <Stop offset="0.45" stopColor="#100E18" stopOpacity="0.97" />
+              <Stop offset="1" stopColor="#09080F" stopOpacity="0.99" />
             </SvgLinearGradient>
-            <SvgLinearGradient id="fillGrad" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0"   stopColor="#0F0F14" stopOpacity="0.42" />
-              <Stop offset="1"   stopColor="#090910" stopOpacity="0.52" />
+
+            {/* Full-perimeter subtle glass border (brightest across upper arch, soft at bottom) */}
+            <SvgLinearGradient id="perimeterGlassGrad" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#FFD2E4" stopOpacity="0.32" />
+              <Stop offset="0.45" stopColor="#FFFFFF" stopOpacity="0.16" />
+              <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0.08" />
             </SvgLinearGradient>
+
+            {/* Top-arch specular highlight */}
+            <SvgLinearGradient id="topHighlightGrad" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.08" />
+              <Stop offset="0.22" stopColor="#FFFFFF" stopOpacity="0.22" />
+              <Stop offset="0.5" stopColor="#FFD8E8" stopOpacity="0.55" />
+              <Stop offset="0.78" stopColor="#FFFFFF" stopOpacity="0.22" />
+              <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0.08" />
+            </SvgLinearGradient>
+
+            {/* Rose-pink rim glow concentrated smoothly over the sweeping arch */}
+            <SvgLinearGradient id="pinkArchRimGrad" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor="#FF5C97" stopOpacity="0.08" />
+              <Stop offset="0.2" stopColor="#FF5C97" stopOpacity="0.25" />
+              <Stop offset="0.38" stopColor="#FF5C97" stopOpacity="0.62" />
+              <Stop offset="0.5" stopColor="#FF96BE" stopOpacity="0.95" />
+              <Stop offset="0.62" stopColor="#FF5C97" stopOpacity="0.62" />
+              <Stop offset="0.8" stopColor="#FF5C97" stopOpacity="0.25" />
+              <Stop offset="1" stopColor="#FF5C97" stopOpacity="0.08" />
+            </SvgLinearGradient>
+
+            {/* Soft pink ambient bloom inside the upper arch */}
+            <SvgRadialGradient id="centerBloom" cx="50%" cy="50%" r="50%">
+              <Stop offset="0" stopColor="#FF2E7A" stopOpacity="0.24" />
+              <Stop offset="0.55" stopColor="#FF2E7A" stopOpacity="0.08" />
+              <Stop offset="1" stopColor="#FF2E7A" stopOpacity="0" />
+            </SvgRadialGradient>
           </Defs>
 
-          {/* Fill — dark transparent glass */}
-          <Path d={NOTCH_PATH} fill="url(#fillGrad)" />
-          {/* Border stroke — glowing pink */}
+          {/* Soft drop shadow underneath the floating dock */}
           <Path
-            d={NOTCH_PATH}
+            d={dockOutlinePath}
+            fill="rgba(0, 0, 0, 0.55)"
+            transform="translate(0, 3)"
+          />
+
+          {/* Main sculpted dock glass fill */}
+          <Path d={dockOutlinePath} fill="url(#dockFillGrad)" />
+
+          {/* Ambient rose bloom under center peak */}
+          <Ellipse
+            cx={metrics.cx}
+            cy={PEAK_Y + 34}
+            rx={106}
+            ry={40}
+            fill="url(#centerBloom)"
+          />
+
+          {/* Continuous full-perimeter glass border */}
+          <Path
+            d={dockOutlinePath}
             fill="none"
-            stroke="url(#borderGrad)"
-            strokeWidth={1.2}
+            stroke="url(#perimeterGlassGrad)"
+            strokeWidth={1.1}
+          />
+
+          {/* Top-arch crisp white-glass rim */}
+          <Path
+            d={topArchPath}
+            fill="none"
+            stroke="url(#topHighlightGrad)"
+            strokeWidth={1.1}
+          />
+
+          {/* Top-arch rose accent glow */}
+          <Path
+            d={topArchPath}
+            fill="none"
+            stroke="url(#pinkArchRimGrad)"
+            strokeWidth={1.5}
           />
         </Svg>
       </View>
 
-      {/* ── Tab content row ── */}
-      <View style={styles.tabRow}>
+      {/* Stepped Circular Tabs Following the Arch Contour */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.tabRow,
+          {
+            left: metrics.rowLeft,
+            width: metrics.rowWidth,
+          },
+        ]}
+      >
         {state.routes.map((route: any, index: number) => {
           const { options } = descriptors[route.key];
           const label: string = options.tabBarLabel ?? options.title ?? route.name;
@@ -292,9 +588,17 @@ export default function EnhancedTabBar({ state, descriptors, navigation }: any) 
                 route={route}
                 isFocused={isFocused}
                 navigation={navigation}
+                label={label}
+                tabWidth={tabWidth}
               />
             );
           }
+
+          // Align each side circle vertically to track the sweeping top arch
+          const tabCenterX = metrics.rowLeft + (index + 0.5) * tabWidth;
+          const rimY = evalArchY(tabCenterX, metrics.cx, metrics.halfSpan);
+          const t = Math.min(Math.abs(tabCenterX - metrics.cx) / metrics.halfSpan, 1);
+          const orbTop = Math.round(rimY + 4 + 3 * (1 - t));
 
           return (
             <TabButton
@@ -303,6 +607,8 @@ export default function EnhancedTabBar({ state, descriptors, navigation }: any) 
               isFocused={isFocused}
               navigation={navigation}
               label={label}
+              tabWidth={tabWidth}
+              orbTop={orbTop}
             />
           );
         })}
@@ -314,109 +620,152 @@ export default function EnhancedTabBar({ state, descriptors, navigation }: any) 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   outerWrap: {
-    width: W,
-    position: 'relative',
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
     backgroundColor: 'transparent',
-    // Horizontal margin so the pill "floats" slightly inset
-    // We account for this in svgWrap / tabRow
+    zIndex: 100,
   },
   svgWrap: {
     position: 'absolute',
     top: 0,
     left: 0,
-    width: W,
-    height: SVG_H,
   },
-
-  // Tab row sits inside the SVG shape; the top portion (NOTCH_H px) is for the FAB
   tabRow: {
-    width: W,
+    position: 'absolute',
+    top: 0,
     height: SVG_H,
     flexDirection: 'row',
-    alignItems: 'flex-end',   // align regular tabs to bar bottom region
-    justifyContent: 'space-around',
-    overflow: 'visible',
+    alignItems: 'flex-start',
   },
 
-  // Regular tab button sits in the BAR_H zone
+  // ── Regular Stepped Circular Tabs ──
   tabButton: {
-    height: BAR_H,
-    width: TAB_W,
-    justifyContent: 'center',
+    height: SVG_H,
     alignItems: 'center',
-    paddingTop: 8,
+    justifyContent: 'flex-start',
+    position: 'relative',
   },
-  iconBox: {
+  circleSlot: {
+    width: CIRCLE_SIZE,
+    height: CIRCLE_SIZE,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 2,
+    position: 'relative',
+  },
+  circleRing: {
+    width: CIRCLE_SIZE,
+    height: CIRCLE_SIZE,
+    borderRadius: CIRCLE_SIZE / 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.3,
+    overflow: 'hidden',
+  },
+  circleInnerSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 4,
+    right: 4,
+    height: 12,
+    borderTopLeftRadius: CIRCLE_SIZE / 2,
+    borderTopRightRadius: CIRCLE_SIZE / 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  activeCircleGlow: {
+    position: 'absolute',
+    width: CIRCLE_SIZE + 10,
+    height: CIRCLE_SIZE + 10,
+    borderRadius: (CIRCLE_SIZE + 10) / 2,
+    backgroundColor: 'rgba(255, 92, 151, 0.2)',
   },
   tabLabel: {
     fontSize: 9.5,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-    marginTop: 2,
-  },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#FF4F8B',
+    lineHeight: 11,
+    letterSpacing: 0.2,
     marginTop: 3,
-    shadowColor: '#FF4F8B',
+    textAlign: 'center',
+  },
+  activePill: {
+    marginTop: 3,
+    width: 12,
+    height: 2.5,
+    borderRadius: 1.5,
+    backgroundColor: ACTIVE_COLOR,
+    shadowColor: ACTIVE_COLOR,
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 1,
+    shadowOpacity: 0.9,
     shadowRadius: 4,
     elevation: 4,
   },
 
-  // ── Home FAB lives in the NOTCH zone ──
+  // ── Center Home Heart Medallion ──
   fabWrapper: {
-    width: TAB_W,
-    height: SVG_H,                   // full height of SVG
-    justifyContent: 'flex-start',     // push FAB to the top (notch peak area)
+    height: SVG_H,
     alignItems: 'center',
-    paddingTop: 0,                    // FAB body top-aligned with SVG top = notch peak
-    overflow: 'visible',
+    justifyContent: 'flex-start',
+    paddingTop: FAB_TOP,
+    position: 'relative',
+  },
+  fabAnchor: {
+    width: FAB_SIZE,
+    height: FAB_SIZE,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  fabAmbientHalo: {
+    position: 'absolute',
+    width: FAB_SIZE + 16,
+    height: FAB_SIZE + 16,
+    borderRadius: (FAB_SIZE + 16) / 2,
+    top: -8,
+    left: -8,
+    backgroundColor: 'rgba(255, 40, 107, 0.26)',
   },
   fabRing: {
     position: 'absolute',
-    top: (SVG_H - FAB_SIZE) / 2 - (FAB_SIZE * 0.65 - FAB_SIZE) / 2 - NOTCH_H,
-    width: FAB_SIZE + 22,
-    height: FAB_SIZE + 22,
-    borderRadius: (FAB_SIZE + 22) / 2,
+    width: FAB_SIZE + 14,
+    height: FAB_SIZE + 14,
+    borderRadius: (FAB_SIZE + 14) / 2,
+    top: -7,
+    left: -7,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,79,139,0.55)',
-    left: (TAB_W - FAB_SIZE - 22) / 2,
+    borderColor: 'rgba(255, 118, 173, 0.55)',
   },
-  fabBodyWrap: {
-    marginTop: 2,           // slight offset from peak of notch
+  fabOuterFrame: {
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_SIZE / 2,
-    shadowColor: '#FF1A5E',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.65,
+    padding: 2.5,
+    borderWidth: 1.25,
+    borderColor: 'rgba(255, 210, 230, 0.42)',
+    backgroundColor: 'rgba(255, 92, 151, 0.14)',
+    shadowColor: '#FF1E66',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.72,
     shadowRadius: 14,
     elevation: 14,
-    overflow: 'visible',
   },
   fabBody: {
-    width: FAB_SIZE,
-    height: FAB_SIZE,
+    flex: 1,
     borderRadius: FAB_SIZE / 2,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
   },
-  fabInnerBorder: {
-    position: 'absolute',
-    top: 3,
-    left: 3,
-    right: 3,
-    bottom: 3,
-    borderRadius: (FAB_SIZE - 6) / 2,
+  fabSheen: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: FAB_SIZE / 2,
+  },
+  fabRim: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: FAB_SIZE / 2,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: 'rgba(255, 230, 240, 0.42)',
+  },
+  fabHeartIcon: {
+    transform: [{ translateY: 0.5 }],
   },
 });

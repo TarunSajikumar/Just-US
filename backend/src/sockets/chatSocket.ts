@@ -212,6 +212,71 @@ export const setupSockets = (io: Server) => {
       }
     });
 
+    // ── Live mark read event (WhatsApp double blue ticks sync) ────────────────
+    socket.on("mark_read", async (data: { partnerId: string }) => {
+      if (!userId || !data.partnerId) return;
+      try {
+        const result = await Message.updateMany(
+          { sender_id: data.partnerId, receiver_id: userId, read: false },
+          { $set: { read: true, status: 'read' } }
+        );
+        if (result.modifiedCount > 0) {
+          const room = roomId(userId, data.partnerId);
+          io.to(room).emit("messages_read", { readerId: userId });
+        }
+      } catch (err) {
+        console.error("Error handling mark_read event:", err);
+      }
+    });
+
+    // ── View once opened (Snapchat view once sync) ─────────────────────
+    socket.on("view_once_opened", async (data: { messageId: string; partnerId: string }) => {
+      if (!userId || !data.messageId) return;
+      try {
+        await Message.findByIdAndUpdate(data.messageId, { is_viewed: true });
+        if (data.partnerId) {
+          const room = roomId(userId, data.partnerId);
+          io.to(room).emit("message_viewed", { messageId: data.messageId });
+        }
+      } catch (err) {
+        console.error("Error handling view_once_opened event:", err);
+      }
+    });
+
+    // ── Save in chat (Snapchat save to chat feature) ─────────────────────
+    socket.on("save_in_chat", async (data: { messageId: string; partnerId: string }) => {
+      if (!userId || !data.messageId) return;
+      try {
+        await Message.findByIdAndUpdate(data.messageId, { saved_in_chat: true });
+        if (data.partnerId) {
+          const room = roomId(userId, data.partnerId);
+          io.to(room).emit("message_saved_in_chat", { messageId: data.messageId });
+        }
+      } catch (err) {
+        console.error("Error handling save_in_chat event:", err);
+      }
+    });
+
+    // ── Couple Mini-Games Live Sync ─────────────────────────────────────────
+    socket.on("game_move", (data: { partnerId: string; gameType: string; gameState: any }) => {
+      if (!userId || !data.partnerId) return;
+      const room = roomId(userId, data.partnerId);
+      socket.to(room).emit("game_move", { senderId: userId, ...data });
+    });
+
+    // ── Thumb Kiss Socket Events ──────────────────────────────────────────
+    socket.on("thumb_kiss_touch", (data: { partnerId: string; x: number; y: number }) => {
+      if (!userId || !data.partnerId) return;
+      const room = roomId(userId, data.partnerId);
+      socket.to(room).emit("thumb_kiss_partner_touch", { senderId: userId, x: data.x, y: data.y });
+    });
+
+    socket.on("thumb_kiss_release", (data: { partnerId: string }) => {
+      if (!userId || !data.partnerId) return;
+      const room = roomId(userId, data.partnerId);
+      socket.to(room).emit("thumb_kiss_partner_release", { senderId: userId });
+    });
+
     // ── Disconnect ────────────────────────────────────────
     socket.on("disconnect", () => {
       console.log("Socket disconnected — userId:", userId);

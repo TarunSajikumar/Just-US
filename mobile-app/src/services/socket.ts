@@ -157,6 +157,26 @@ class SocketService {
     this.socket?.emit('typing', { partnerId, isTyping: true });
   }
 
+  /** Mark messages from partner as read in real-time */
+  markRead(partnerId: string) {
+    this.socket?.emit('mark_read', { partnerId });
+  }
+
+  /** Emit view-once photo opened event */
+  viewOnceOpened(messageId: string, partnerId: string) {
+    this.socket?.emit('view_once_opened', { messageId, partnerId });
+  }
+
+  /** Emit save photo/message in chat event */
+  saveInChat(messageId: string, partnerId: string) {
+    this.socket?.emit('save_in_chat', { messageId, partnerId });
+  }
+
+  /** Emit mini-game move event */
+  sendGameMove(partnerId: string, gameType: string, gameState: any) {
+    this.socket?.emit('game_move', { partnerId, gameType, gameState });
+  }
+
   /** Listen for incoming messages */
   onMessage(callback: (message: any) => void) {
     this.socket?.off('message');
@@ -175,6 +195,24 @@ class SocketService {
     this.socket?.on('messages_read', callback);
   }
 
+  /** Listen for view-once opened events */
+  onMessageViewed(callback: (data: { messageId: string }) => void) {
+    this.socket?.off('message_viewed');
+    this.socket?.on('message_viewed', callback);
+  }
+
+  /** Listen for save in chat events */
+  onMessageSavedInChat(callback: (data: { messageId: string }) => void) {
+    this.socket?.off('message_saved_in_chat');
+    this.socket?.on('message_saved_in_chat', callback);
+  }
+
+  /** Listen for live game moves */
+  onGameMove(callback: (data: { senderId: string; gameType: string; gameState: any }) => void) {
+    this.socket?.off('game_move');
+    this.socket?.on('game_move', callback);
+  }
+
   /** Listen for message deletion events */
   onMessageDeleted(callback: (data: { messageId: string }) => void) {
     this.socket?.off('message_deleted');
@@ -191,6 +229,28 @@ class SocketService {
   onTyping(callback: (data: { userId: string; isTyping: boolean }) => void) {
     this.socket?.off('user_typing');
     this.socket?.on('user_typing', callback);
+  }
+
+  /** Send Thumb Kiss Touch */
+  sendThumbKissTouch(partnerId: string) {
+    this.socket?.emit('thumb_kiss_touch', { partnerId });
+  }
+
+  /** Send Thumb Kiss Release */
+  sendThumbKissRelease(partnerId: string) {
+    this.socket?.emit('thumb_kiss_release', { partnerId });
+  }
+
+  /** Listen for Thumb Kiss Touch */
+  onThumbKissTouch(callback: () => void) {
+    this.socket?.off('thumb_kiss_partner_touch');
+    this.socket?.on('thumb_kiss_partner_touch', callback);
+  }
+
+  /** Listen for Thumb Kiss Release */
+  onThumbKissRelease(callback: () => void) {
+    this.socket?.off('thumb_kiss_partner_release');
+    this.socket?.on('thumb_kiss_partner_release', callback);
   }
 
   /** Remove a specific listener */

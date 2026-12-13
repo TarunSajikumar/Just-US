@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useAuthStore } from '../store/authStore';
-import { authService } from '../services/auth.service';
+import { authService } from '../services/authService';
 
 export function EditProfileScreen({ navigation }: any) {
   const { user, setUser } = useAuthStore();
@@ -58,12 +58,13 @@ export function EditProfileScreen({ navigation }: any) {
         birthday: birthday.toISOString().split('T')[0],
       });
 
-      setUser(updatedUser);
+      setUser(updatedUser?.user ?? updatedUser);
       Alert.alert('Success', 'Profile updated successfully');
       navigation.goBack();
     } catch (err: any) {
-      setError(err.message || 'Failed to update profile');
-      Alert.alert('Error', error);
+      const errorMsg = err.message || 'Failed to update profile';
+      setError(errorMsg);
+      Alert.alert('Error', errorMsg);
     } finally {
       setLoading(false);
     }

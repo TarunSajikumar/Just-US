@@ -33,6 +33,15 @@ export default function EditRelationshipDateScreen({ navigation }: any) {
   );
   const [showPicker, setShowPicker] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [relationshipStatus, setRelationshipStatus] = useState<string>('exclusive / dating');
+
+  const STATUS_OPTIONS = [
+    { label: 'just talking', emoji: '💬' },
+    { label: 'exclusive / dating', emoji: '💖' },
+    { label: 'in a relationship', emoji: '💍' },
+    { label: 'happily married', emoji: '💒' },
+    { label: 'other', emoji: '⭐' },
+  ];
 
   // ─── Derived values (re-calculated whenever selectedSince changes) ─────────
   const daysTogether = useMemo(() => getDaysTogether(selectedSince), [selectedSince]);

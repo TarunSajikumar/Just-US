@@ -18,6 +18,9 @@ export interface ChatMessage {
   is_pinned?: boolean;
   is_saved?: boolean;
   is_edited?: boolean;
+  is_view_once?: boolean;
+  is_viewed?: boolean;
+  saved_in_chat?: boolean;
 }
 
 export const messageService = {
@@ -56,11 +59,13 @@ export const messageService = {
   sendMedia: async (
     partnerId: string,
     uri: string,
-    mediaType: 'photo' | 'video'
+    mediaType: 'photo' | 'video',
+    isViewOnce: boolean = false
   ): Promise<ChatMessage> => {
     const formData = new FormData();
     formData.append('partnerId', partnerId);
     formData.append('mediaType', mediaType);
+    if (isViewOnce) formData.append('isViewOnce', 'true');
     const filename = uri.split('/').pop() || `media_${Date.now()}`;
     const mimeType = mediaType === 'photo' ? 'image/jpeg' : 'video/mp4';
     formData.append('file', { uri, name: filename, type: mimeType } as any);
@@ -168,5 +173,21 @@ export const messageService = {
    */
   forwardMessage: async (messageId: string, targetUserId: string): Promise<void> => {
     await api.post(`/messages/${messageId}/forward`, { targetUserId });
+  },
+
+  /**
+   * POST /api/messages/:messageId/view-once
+   * Marks a view-once photo as opened/viewed.
+   */
+  markViewOnceViewed: async (messageId: string): Promise<void> => {
+    await api.post(`/messages/${messageId}/view-once`);
+  },
+
+  /**
+   * POST /api/messages/:messageId/save-in-chat
+   * Saves a view-once photo permanently in chat (Snapchat save feature).
+   */
+  saveInChat: async (messageId: string): Promise<void> => {
+    await api.post(`/messages/${messageId}/save-in-chat`);
   },
 };

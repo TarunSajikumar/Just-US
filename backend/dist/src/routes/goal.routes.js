@@ -1,0 +1,11 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const goal_controller_1 = require("../controllers/goal.controller");
+const auth_middleware_1 = require("../middleware/auth.middleware");
+const router = (0, express_1.Router)();
+router.get("/", auth_middleware_1.authMiddleware, goal_controller_1.getGoals);
+router.post("/", auth_middleware_1.authMiddleware, goal_controller_1.createGoal);
+router.patch("/:id/progress", auth_middleware_1.authMiddleware, goal_controller_1.updateGoalProgress);
+router.delete("/:id", auth_middleware_1.authMiddleware, goal_controller_1.deleteGoal);
+exports.default = router;
