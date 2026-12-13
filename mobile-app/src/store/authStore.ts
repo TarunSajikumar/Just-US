@@ -32,6 +32,8 @@ export const clearAuthData = async () => {
   try {
     await storageService.deleteItem('userToken');
     await AsyncStorage.removeItem('userData');
+    await AsyncStorage.removeItem('justus-auth-storage');
+    await AsyncStorage.clear();
   } catch (e) {
     console.error('Error clearing auth data', e);
   }

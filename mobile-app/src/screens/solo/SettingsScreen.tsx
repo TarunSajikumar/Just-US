@@ -129,25 +129,43 @@ export default function SettingsScreen({ navigation }: any) {
     return user?.relationship_status === 'couple' ? COLORS.success : COLORS.subtext;
   }, [user?.relationship_status]);
 
+  const setToken = useAuthStore((s) => s.setToken);
+  const setPartner = useAuthStore((s) => s.setPartner);
+
+  const performLogout = useCallback(async () => {
+    try {
+      await clearAuthData();
+      setToken(null);
+      setUser(null);
+      setPartner(null);
+      logout();
+      Toast.show({ type: 'success', text1: 'Logged out successfully' });
+    } catch (error) {
+      setToken(null);
+      setUser(null);
+      setPartner(null);
+      logout();
+    }
+  }, [logout, setToken, setUser, setPartner]);
+
   // ============ Handlers ============
   const handleLogout = useCallback(() => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm("Are you sure you want to logout?")) {
+        performLogout();
+      }
+      return;
+    }
+
     Alert.alert('Logout', 'Are you sure you want to logout?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Logout',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await clearAuthData();
-            logout();
-            Toast.show({ type: 'success', text1: 'Logged out successfully' });
-          } catch (error) {
-            Toast.show({ type: 'error', text1: 'Logout failed', text2: 'Please try again' });
-          }
-        },
+        onPress: performLogout,
       },
     ]);
-  }, [logout]);
+  }, [performLogout]);
 
   const handleDeleteAccount = useCallback(() => {
     Alert.alert(

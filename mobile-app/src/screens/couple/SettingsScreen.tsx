@@ -351,7 +351,37 @@ export default function SettingsScreen({ navigation }: any) {
     }
   }, [setNotificationsEnabled]);
 
+  const setPartner = useAuthStore((state) => state.setPartner);
+
+  const performLogout = useCallback(async () => {
+    setIsLoggingOut(true);
+    try {
+      await clearAuthData();
+      setToken(null);
+      setUser(null);
+      setPartner(null);
+      logout();
+      await authService.logout();
+      Toast.show({ type: 'success', text1: 'Logged out successfully' });
+    } catch (error) {
+      console.error('Logout error:', error);
+      setToken(null);
+      setUser(null);
+      setPartner(null);
+      logout();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }, [logout, setToken, setUser, setPartner]);
+
   const handleLogout = useCallback(() => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm("Are you sure you want to logout?")) {
+        performLogout();
+      }
+      return;
+    }
+
     Alert.alert(
       "Logout",
       "Are you sure you want to logout? You'll need to log in again to access your account.",
@@ -360,26 +390,11 @@ export default function SettingsScreen({ navigation }: any) {
         {
           text: "Logout",
           style: "destructive",
-          onPress: async () => {
-            setIsLoggingOut(true);
-            try {
-              await authService.logout();
-              await clearAuthData();
-              setToken(null);
-              setUser(null);
-              logout();
-              Toast.show({ type: 'success', text1: 'Logged out successfully' });
-            } catch (error) {
-              console.error('Logout error:', error);
-              Toast.show({ type: 'error', text1: 'Logout failed', text2: 'Please try again' });
-            } finally {
-              setIsLoggingOut(false);
-            }
-          }
+          onPress: performLogout,
         }
       ]
     );
-  }, [logout, setToken, setUser]);
+  }, [performLogout]);
 
   const handleDeleteAccount = useCallback(() => {
     Alert.alert(
