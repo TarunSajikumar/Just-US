@@ -1,4 +1,31 @@
 import { api } from './api';
+import { Platform } from 'react-native';
+
+const prepareFileForFormData = async (uri: string, filename: string, mimeType: string) => {
+  if (Platform.OS === 'web') {
+    if (uri.startsWith('data:')) {
+      const arr = uri.split(',');
+      const mime = arr[0].match(/:(.*?);/)?.[1] || mimeType;
+      const bstr = atob(arr[1]);
+      let n = bstr.length;
+      const u8arr = new Uint8Array(n);
+      while (n--) {
+        u8arr[n] = bstr.charCodeAt(n);
+      }
+      return new File([u8arr], filename, { type: mime });
+    } else {
+      const res = await fetch(uri);
+      const blob = await res.blob();
+      return new File([blob], filename, { type: mimeType });
+    }
+  } else {
+    return {
+      uri,
+      name: filename,
+      type: mimeType,
+    } as any;
+  }
+};
 
 export interface ChatMessage {
   id: string;
@@ -66,9 +93,11 @@ export const messageService = {
     formData.append('partnerId', partnerId);
     formData.append('mediaType', mediaType);
     if (isViewOnce) formData.append('isViewOnce', 'true');
-    const filename = uri.split('/').pop() || `media_${Date.now()}`;
+    const filename = uri.split('/').pop() || `media_${Date.now()}.${mediaType === 'photo' ? 'jpg' : 'mp4'}`;
     const mimeType = mediaType === 'photo' ? 'image/jpeg' : 'video/mp4';
-    formData.append('file', { uri, name: filename, type: mimeType } as any);
+
+    const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
+    formData.append('file', fileToUpload);
 
     const response = await api.post('/messages/media', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -127,11 +156,10 @@ export const messageService = {
     formData.append('partnerId', partnerId);
     formData.append('mediaType', 'audio');
     const filename = uri.split('/').pop() || `voice_${Date.now()}.m4a`;
-    formData.append('file', {
-      uri,
-      name: filename,
-      type: 'audio/m4a',
-    } as any);
+    const mimeType = 'audio/m4a';
+
+    const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
+    formData.append('file', fileToUpload);
 
     const response = await api.post('/messages/media', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -147,11 +175,11 @@ export const messageService = {
     const formData = new FormData();
     formData.append('partnerId', partnerId);
     formData.append('mediaType', 'document');
-    formData.append('file', {
-      uri,
-      name: name,
-      type: 'application/octet-stream',
-    } as any);
+    const filename = name || uri.split('/').pop() || `document_${Date.now()}`;
+    const mimeType = 'application/octet-stream';
+
+    const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
+    formData.append('file', fileToUpload);
 
     const response = await api.post('/messages/media', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

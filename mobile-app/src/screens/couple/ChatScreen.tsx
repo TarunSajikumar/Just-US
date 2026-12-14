@@ -800,9 +800,9 @@ export default function ChatScreen({ navigation }: any) {
       // Permission is granted! Open device gallery directly
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: false,
+        allowsEditing: Platform.OS !== 'web',
         quality: 0.8,
-        allowsMultipleSelection: true,
+        allowsMultipleSelection: Platform.OS !== 'web',
         selectionLimit: MAX_SELECTION,
       });
 
@@ -810,6 +810,25 @@ export default function ChatScreen({ navigation }: any) {
         setIsSendingMedia(true);
         try {
           for (const asset of result.assets) {
+            const tempId = `temp_media_${Date.now()}`;
+            const userId = user?.id || user?._id || '';
+
+            const optimisticMsg: ChatMessage = {
+              id: tempId,
+              sender_id: userId,
+              message: '📷 Sent a photo',
+              read: false,
+              created_at: new Date().toISOString(),
+              status: 'sent',
+              media_url: asset.uri,
+              media_type: 'photo',
+              is_view_once: isViewOnceMode,
+              isTemp: true,
+            };
+
+            setMessages((prev) => [...prev, optimisticMsg]);
+            setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+
             const mediaMessage = await messageService.sendMedia(
               partnerId,
               asset.uri,
@@ -817,13 +836,16 @@ export default function ChatScreen({ navigation }: any) {
               isViewOnceMode
             );
             if (isMounted.current) {
-              setMessages((prev) => [...prev, mediaMessage]);
+              setMessages((prev) =>
+                prev.map((msg) => (msg.id === tempId ? { ...mediaMessage, status: 'sent' } : msg))
+              );
               socketService.sendMedia(partnerId, mediaMessage);
             }
           }
           if (isViewOnceMode) setIsViewOnceMode(false);
           setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
         } catch (error) {
+          console.error('Failed to send media:', error);
           Toast.show({ type: 'error', text1: 'Failed to send photo' });
         } finally {
           if (isMounted.current) {
