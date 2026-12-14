@@ -14,6 +14,7 @@ import {
   Animated as RNAnimated,
   Platform,
   KeyboardAvoidingView,
+  Image,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import Animated, {
