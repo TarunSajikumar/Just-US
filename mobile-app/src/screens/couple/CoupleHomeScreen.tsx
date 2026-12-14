@@ -1652,13 +1652,18 @@ export default function CoupleHomeScreen({ navigation }: any) {
                 <TouchableOpacity
                   style={styles.profileIcon}
                   onPress={() => navigation.navigate('Settings')}
+                  activeOpacity={0.8}
                 >
-                  <LinearGradient
-                    colors={[COLORS.primary, '#C23576']}
-                    style={styles.profileGradient}
-                  >
-                    <Text style={styles.profileInitials}>{userInitials}</Text>
-                  </LinearGradient>
+                  {(user?.profile_picture || user?.profilePicture || user?.avatar) ? (
+                    <Image source={{ uri: user?.profile_picture || user?.profilePicture || user?.avatar }} style={styles.profileImgHeader} />
+                  ) : (
+                    <LinearGradient
+                      colors={[COLORS.primary, '#C23576']}
+                      style={styles.profileGradient}
+                    >
+                      <Text style={styles.profileInitials}>{userInitials}</Text>
+                    </LinearGradient>
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -2839,6 +2844,8 @@ export default function CoupleHomeScreen({ navigation }: any) {
         userName={user?.name?.split(' ')[0] || 'You'}
         partnerName={displayName?.split(' ')[0] || 'Partner'}
         relationshipStartDate={relationshipStartDate}
+        userAvatar={user?.profile_picture || user?.profilePicture || user?.avatar}
+        partnerAvatar={partner?.profile_picture || partner?.profilePicture || partner?.avatar}
         onUploadPhotoPress={() => setIsAvatarPickerVisible(true)}
       />
     </View>
@@ -3788,6 +3795,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 4,
     elevation: 4,
+  },
+  profileImgHeader: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
   },
   profileGradient: {
     width: 44,

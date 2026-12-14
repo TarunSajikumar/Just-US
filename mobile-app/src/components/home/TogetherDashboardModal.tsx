@@ -8,6 +8,7 @@ import {
   ScrollView,
   Share,
   SafeAreaView,
+  Image,
 } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import Animated, { ZoomIn, FadeOut } from 'react-native-reanimated';
@@ -19,6 +20,8 @@ interface TogetherDashboardModalProps {
   userName?: string;
   partnerName?: string;
   relationshipStartDate?: string | Date | null;
+  userAvatar?: string;
+  partnerAvatar?: string;
   onUploadPhotoPress?: () => void;
 }
 
@@ -28,6 +31,8 @@ export const TogetherDashboardModal: React.FC<TogetherDashboardModalProps> = ({
   userName = 'You',
   partnerName = 'Partner',
   relationshipStartDate,
+  userAvatar,
+  partnerAvatar,
   onUploadPhotoPress,
 }) => {
   const breakdown = getDetailedTogetherBreakdown(relationshipStartDate) || {
@@ -82,10 +87,18 @@ export const TogetherDashboardModal: React.FC<TogetherDashboardModalProps> = ({
                 <View style={styles.cardHeader}>
                   <View style={styles.avatarPair}>
                     <View style={styles.avatarCircle}>
-                      <Text style={styles.avatarText}>{userName.charAt(0)}</Text>
+                      {userAvatar ? (
+                        <Image source={{ uri: userAvatar }} style={styles.avatarImg} />
+                      ) : (
+                        <Text style={styles.avatarText}>{userName.charAt(0)}</Text>
+                      )}
                     </View>
                     <View style={[styles.avatarCircle, { marginLeft: -10, backgroundColor: '#FF3B70' }]}>
-                      <Text style={styles.avatarText}>{partnerName.charAt(0)}</Text>
+                      {partnerAvatar ? (
+                        <Image source={{ uri: partnerAvatar }} style={styles.avatarImg} />
+                      ) : (
+                        <Text style={styles.avatarText}>{partnerName.charAt(0)}</Text>
+                      )}
                     </View>
                   </View>
 
@@ -203,6 +216,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 2,
     borderColor: '#070E1A',
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
   },
   avatarText: {
     color: '#ffffff',

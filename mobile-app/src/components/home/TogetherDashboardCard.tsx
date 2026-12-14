@@ -5,6 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   Share,
+  Image,
 } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import { getDetailedTogetherBreakdown } from '../../utils/relationshipUtils';
@@ -59,10 +60,18 @@ export const TogetherDashboardCard: React.FC<TogetherDashboardCardProps> = ({
         <View style={styles.cardHeader}>
           <View style={styles.avatarPair}>
             <View style={styles.avatarCircle}>
-              <Text style={styles.avatarText}>{userName.charAt(0)}</Text>
+              {userAvatar ? (
+                <Image source={{ uri: userAvatar }} style={styles.avatarImg} />
+              ) : (
+                <Text style={styles.avatarText}>{userName.charAt(0)}</Text>
+              )}
             </View>
             <View style={[styles.avatarCircle, { marginLeft: -10 }]}>
-              <Text style={styles.avatarText}>{partnerName.charAt(0)}</Text>
+              {partnerAvatar ? (
+                <Image source={{ uri: partnerAvatar }} style={styles.avatarImg} />
+              ) : (
+                <Text style={styles.avatarText}>{partnerName.charAt(0)}</Text>
+              )}
             </View>
           </View>
 
@@ -186,6 +195,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 2,
     borderColor: '#091220',
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
   },
   avatarText: {
     color: '#ffffff',
