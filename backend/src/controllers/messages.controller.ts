@@ -320,11 +320,18 @@ export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const partnerObjectId = new mongoose.Types.ObjectId(partnerId);
 
+    let mediaUrl = req.file.path || (req.file as any).secure_url;
+    if (!mediaUrl && req.file.buffer) {
+      const b64 = req.file.buffer.toString('base64');
+      const mime = req.file.mimetype || (mediaType === 'photo' ? 'image/jpeg' : mediaType === 'video' ? 'video/mp4' : 'audio/m4a');
+      mediaUrl = `data:${mime};base64,${b64}`;
+    }
+
     const newMessage: any = await Message.create({
       sender_id: userObjectId,
       receiver_id: partnerObjectId,
       message: mediaType === 'photo' ? "📷 Sent a photo" : mediaType === 'video' ? "🎥 Sent a video" : mediaType === 'audio' ? "🎤 Voice message" : "📄 Sent a document",
-      media_url: req.file.path,
+      media_url: mediaUrl,
       media_type: mediaType,
       is_voice: mediaType === 'audio',
       voice_duration: durationNum,
