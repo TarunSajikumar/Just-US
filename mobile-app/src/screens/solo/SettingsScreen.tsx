@@ -492,6 +492,109 @@ export default function SettingsScreen({ navigation }: any) {
           </View>
         </TouchableWithoutFeedback>
       </Modal>
+
+      {/* ─── Custom Logout Confirmation Modal ─────────────────── */}
+      <Modal
+        visible={isLogoutModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setIsLogoutModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.confirmModalContent}>
+            <View style={styles.confirmIconContainer}>
+              <FontAwesome name="sign-out" size={24} color="#FF2D55" />
+            </View>
+
+            <Text style={styles.confirmTitle}>Leaving So Soon? 🥺💕</Text>
+            <Text style={styles.confirmSubtitle}>
+              Leaving already? Guess I'll have to find a way to make you stay... Don't make me miss you too much! 😉 💕
+            </Text>
+
+            <View style={styles.confirmButtons}>
+              <TouchableOpacity
+                style={[styles.confirmBtn, styles.confirmCancelBtn]}
+                onPress={() => setIsLogoutModalVisible(false)}
+                disabled={isLoggingOut}
+              >
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.confirmBtn, styles.confirmActionBtn, isLoggingOut && styles.disabledButton]}
+                onPress={performLogout}
+                disabled={isLoggingOut}
+              >
+                {isLoggingOut ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.confirmActionText}>Logout</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ─── Custom Delete Account Modal ──────────────────────── */}
+      <Modal
+        visible={isDeleteModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setIsDeleteModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.confirmModalContent}>
+            <View style={[styles.confirmIconContainer, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
+              <FontAwesome name="trash" size={24} color="#EF4444" />
+            </View>
+
+            <Text style={styles.confirmTitle}>Delete Account</Text>
+            <Text style={styles.confirmSubtitle}>
+              ⚠️ Danger: This action is permanent and cannot be undone. All your messages, memories, and relationship data will be deleted.
+            </Text>
+
+            <View style={styles.confirmButtons}>
+              <TouchableOpacity
+                style={[styles.confirmBtn, styles.confirmCancelBtn]}
+                onPress={() => setIsDeleteModalVisible(false)}
+                disabled={isDeletingAccount}
+              >
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.confirmBtn, { backgroundColor: '#EF4444' }, isDeletingAccount && styles.disabledButton]}
+                onPress={async () => {
+                  setIsDeletingAccount(true);
+                  try {
+                    await api.delete('/auth/account');
+                    await clearAuthData();
+                    logout();
+                    Toast.show({ type: 'success', text1: 'Account deleted permanently' });
+                  } catch (error: any) {
+                    Toast.show({
+                      type: 'error',
+                      text1: 'Delete failed',
+                      text2: error?.response?.data?.message || 'Please contact support',
+                    });
+                  } finally {
+                    setIsDeletingAccount(false);
+                    setIsDeleteModalVisible(false);
+                  }
+                }}
+                disabled={isDeletingAccount}
+              >
+                {isDeletingAccount ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.confirmActionText}>Delete Account</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </>
   );
 }
@@ -696,5 +799,68 @@ const styles = StyleSheet.create({
   },
   disabledButton: {
     opacity: 0.6,
+  },
+  confirmModalContent: {
+    backgroundColor: '#14141F',
+    borderRadius: 24,
+    padding: 24,
+    width: '85%',
+    maxWidth: 380,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2A2A38',
+  },
+  confirmIconContainer: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255, 45, 85, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  confirmTitle: {
+    color: '#ffffff',
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  confirmSubtitle: {
+    color: '#8E9BAE',
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  confirmButtons: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  confirmBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmCancelBtn: {
+    backgroundColor: '#22222E',
+    borderWidth: 1,
+    borderColor: '#333344',
+  },
+  confirmActionBtn: {
+    backgroundColor: '#FF2D55',
+  },
+  confirmCancelText: {
+    color: '#aaaaaa',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  confirmActionText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 14,
   },
 });

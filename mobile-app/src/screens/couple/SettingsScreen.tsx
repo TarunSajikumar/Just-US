@@ -1549,9 +1549,9 @@ export default function SettingsScreen({ navigation }: any) {
               <FontAwesome name="sign-out" size={24} color="#FF2D55" />
             </View>
 
-            <Text style={styles.confirmTitle}>Logout Confirmation</Text>
+            <Text style={styles.confirmTitle}>Leaving So Soon? 🥺💕</Text>
             <Text style={styles.confirmSubtitle}>
-              Are you sure you want to logout? You'll need to log in again to access your account.
+              Leaving already? Guess I'll have to find a way to make you stay... Don't make me miss you too much! 😉 💕
             </Text>
 
             <View style={styles.confirmButtons}>
