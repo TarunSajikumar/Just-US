@@ -698,6 +698,22 @@ export default function SettingsScreen({ navigation }: any) {
     }
   }, [isPingModalVisible]);
 
+  // Dynamic Profile Completion Tracker
+  const hasPersonalDetails = Boolean(user?.name);
+  const hasRelationshipDetails = Boolean(relationshipStartDate || user?.relationship_status === 'couple');
+  const isPairedWithPartner = Boolean(partner || user?.relationship_status === 'couple');
+  const hasProfilePhoto = Boolean(user?.profile_picture);
+
+  const completedTasksCount = [
+    hasPersonalDetails,
+    hasRelationshipDetails,
+    isPairedWithPartner,
+    hasProfilePhoto,
+  ].filter(Boolean).length;
+
+  const profileProgressPercent = Math.round((completedTasksCount / 4) * 100);
+  const isProfileComplete = completedTasksCount === 4;
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -746,54 +762,58 @@ export default function SettingsScreen({ navigation }: any) {
           </View>
         </View>
 
-        {/* Complete Your Profile Tracker Card */}
-        <View style={styles.profileTrackerCard}>
-          <Text style={styles.trackerTitle}>complete your profile</Text>
-          <Text style={styles.trackerSubtitle}>just a few details to personalize Just-Us for you!</Text>
+        {/* Complete Your Profile Tracker Card (Hides automatically when 100% complete) */}
+        {!isProfileComplete && (
+          <View style={styles.profileTrackerCard}>
+            <Text style={styles.trackerTitle}>complete your profile</Text>
+            <Text style={styles.trackerSubtitle}>just a few details to personalize Just-Us for you!</Text>
 
-          {/* Progress Bar */}
-          <View style={styles.progressBarBg}>
-            <View style={[styles.progressBarFill, { width: '75%' }]} />
-            <Text style={styles.progressPercentText}>75%</Text>
+            {/* Progress Bar */}
+            <View style={styles.progressBarBg}>
+              <View style={[styles.progressBarFill, { width: `${profileProgressPercent}%` }]} />
+              <Text style={styles.progressPercentText}>{profileProgressPercent}%</Text>
+            </View>
+
+            {/* Checklist */}
+            <View style={styles.checklist}>
+              <View style={styles.checkItem}>
+                <View style={[styles.checkCircle, hasPersonalDetails && styles.checkCircleActive]}>
+                  <FontAwesome name={hasPersonalDetails ? "check" : "circle-o"} size={10} color={hasPersonalDetails ? "#ffffff" : "#666"} />
+                </View>
+                <Text style={[styles.checkText, hasPersonalDetails && styles.checkTextActive]}>complete personal details</Text>
+              </View>
+
+              <View style={styles.checkItem}>
+                <View style={[styles.checkCircle, hasRelationshipDetails && styles.checkCircleActive]}>
+                  <FontAwesome name={hasRelationshipDetails ? "check" : "circle-o"} size={10} color={hasRelationshipDetails ? "#ffffff" : "#666"} />
+                </View>
+                <Text style={[styles.checkText, hasRelationshipDetails && styles.checkTextActive]}>complete relationship details</Text>
+              </View>
+
+              <View style={styles.checkItem}>
+                <View style={[styles.checkCircle, isPairedWithPartner && styles.checkCircleActive]}>
+                  <FontAwesome name={isPairedWithPartner ? "check" : "circle-o"} size={10} color={isPairedWithPartner ? "#ffffff" : "#666"} />
+                </View>
+                <Text style={[styles.checkText, isPairedWithPartner && styles.checkTextActive]}>pair with {partner?.name || 'Partner'}</Text>
+              </View>
+
+              <View style={styles.checkItem}>
+                <View style={[styles.checkCircle, hasProfilePhoto && styles.checkCircleActive]}>
+                  <FontAwesome name={hasProfilePhoto ? "check" : "circle-o"} size={10} color={hasProfilePhoto ? "#ffffff" : "#666"} />
+                </View>
+                <Text style={[styles.checkText, hasProfilePhoto && styles.checkTextActive]}>upload profile photo</Text>
+                {!hasProfilePhoto && (
+                  <TouchableOpacity
+                    style={styles.addBtn}
+                    onPress={handleProfilePictureOptions}
+                  >
+                    <Text style={styles.addBtnText}>add</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
           </View>
-
-          {/* Checklist */}
-          <View style={styles.checklist}>
-            <View style={styles.checkItem}>
-              <View style={[styles.checkCircle, styles.checkCircleActive]}>
-                <FontAwesome name="check" size={10} color="#ffffff" />
-              </View>
-              <Text style={[styles.checkText, styles.checkTextActive]}>complete personal details</Text>
-            </View>
-
-            <View style={styles.checkItem}>
-              <View style={[styles.checkCircle, styles.checkCircleActive]}>
-                <FontAwesome name="check" size={10} color="#ffffff" />
-              </View>
-              <Text style={[styles.checkText, styles.checkTextActive]}>complete relationship details</Text>
-            </View>
-
-            <View style={styles.checkItem}>
-              <View style={[styles.checkCircle, styles.checkCircleActive]}>
-                <FontAwesome name="check" size={10} color="#ffffff" />
-              </View>
-              <Text style={[styles.checkText, styles.checkTextActive]}>pair with {partner?.name || 'Partner'}</Text>
-            </View>
-
-            <View style={styles.checkItem}>
-              <View style={styles.checkCircle}>
-                <FontAwesome name="circle-o" size={10} color="#666" />
-              </View>
-              <Text style={styles.checkText}>upload profile photo</Text>
-              <TouchableOpacity
-                style={styles.addBtn}
-                onPress={() => setIsAvatarPickerVisible(true)}
-              >
-                <Text style={styles.addBtnText}>add</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+        )}
 
         {user?.relationship_status === 'couple' && (
           <>
