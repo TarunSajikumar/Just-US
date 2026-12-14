@@ -232,11 +232,6 @@ export default function SettingsScreen({ navigation }: any) {
     navigation.navigate('EditRelationshipDate');
   }, [navigation]);
 
-  const handlePickProfilePicture = useCallback(async (source: 'camera' | 'library') => {
-    try {
-      let result;
-      if (source === 'camera') {
-        const permission = await ImagePicker.requestCameraPermissionsAsync();
   const [isProfileOptionsModalVisible, setIsProfileOptionsModalVisible] = useState(false);
 
   const handlePickProfilePicture = useCallback(async (source: 'camera' | 'library') => {
