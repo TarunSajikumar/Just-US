@@ -164,24 +164,6 @@ export default function SettingsScreen({ navigation }: any) {
   const handleDeleteAccount = useCallback(() => {
     setIsDeleteModalVisible(true);
   }, []);
-          onPress: async () => {
-            try {
-              await api.delete('/auth/account');
-              await clearAuthData();
-              logout();
-              Toast.show({ type: 'success', text1: 'Account deleted permanently' });
-            } catch (error: any) {
-              Toast.show({
-                type: 'error',
-                text1: 'Failed to delete account',
-                text2: error?.response?.data?.message || 'Please contact support',
-              });
-            }
-          },
-        },
-      ]
-    );
-  }, [logout]);
 
   const handleSaveNickname = useCallback(async () => {
     const trimmedNickname = nicknameInput.trim();
