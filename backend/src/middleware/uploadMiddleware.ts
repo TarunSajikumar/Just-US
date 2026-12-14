@@ -12,11 +12,16 @@ cloudinary.config({
 
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
-  params: {
-    folder: 'just-us-memories',
-    allowed_formats: ['jpg', 'png', 'jpeg', 'webp'],
-  } as any,
+  params: async (req: any, file: any) => {
+    return {
+      folder: 'just-us-media',
+      resource_type: 'auto',
+    };
+  },
 });
 
-export const upload = multer({ storage: storage });
+export const upload = multer({
+  storage: storage,
+  limits: { fileSize: 50 * 1024 * 1024 } // 50MB file limit
+});
 export { cloudinary };

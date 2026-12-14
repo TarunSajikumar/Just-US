@@ -99,9 +99,7 @@ export const messageService = {
     const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
     formData.append('file', fileToUpload);
 
-    const response = await api.post('/messages/media', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const response = await api.post('/messages/media', formData);
     return response.data.message;
   },
 
@@ -161,9 +159,7 @@ export const messageService = {
     const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
     formData.append('file', fileToUpload);
 
-    const response = await api.post('/messages/media', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const response = await api.post('/messages/media', formData);
     return response.data.message;
   },
 
@@ -181,9 +177,7 @@ export const messageService = {
     const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
     formData.append('file', fileToUpload);
 
-    const response = await api.post('/messages/media', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
+    const response = await api.post('/messages/media', formData);
     return response.data.message;
   },
 
