@@ -131,8 +131,13 @@ export default function SettingsScreen({ navigation }: any) {
 
   const setToken = useAuthStore((s) => s.setToken);
   const setPartner = useAuthStore((s) => s.setPartner);
+  const [isLogoutModalVisible, setIsLogoutModalVisible] = useState(false);
+  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   const performLogout = useCallback(async () => {
+    setIsLoggingOut(true);
     try {
       await clearAuthData();
       setToken(null);
@@ -145,37 +150,20 @@ export default function SettingsScreen({ navigation }: any) {
       setUser(null);
       setPartner(null);
       logout();
+    } finally {
+      setIsLoggingOut(false);
+      setIsLogoutModalVisible(false);
     }
   }, [logout, setToken, setUser, setPartner]);
 
   // ============ Handlers ============
   const handleLogout = useCallback(() => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm("Are you sure you want to logout?")) {
-        performLogout();
-      }
-      return;
-    }
-
-    Alert.alert('Logout', 'Are you sure you want to logout?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Logout',
-        style: 'destructive',
-        onPress: performLogout,
-      },
-    ]);
-  }, [performLogout]);
+    setIsLogoutModalVisible(true);
+  }, []);
 
   const handleDeleteAccount = useCallback(() => {
-    Alert.alert(
-      'Delete Account',
-      '⚠️ This will permanently delete your account and ALL your data. This action is IRREVERSIBLE.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete My Account',
-          style: 'destructive',
+    setIsDeleteModalVisible(true);
+  }, []);
           onPress: async () => {
             try {
               await api.delete('/auth/account');

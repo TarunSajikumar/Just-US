@@ -237,12 +237,20 @@ export default function SettingsScreen({ navigation }: any) {
       let result;
       if (source === 'camera') {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
+  const [isProfileOptionsModalVisible, setIsProfileOptionsModalVisible] = useState(false);
+
+  const handlePickProfilePicture = useCallback(async (source: 'camera' | 'library') => {
+    setIsProfileOptionsModalVisible(false);
+    try {
+      let result;
+      if (source === 'camera') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
           Toast.show({ type: 'error', text1: 'Camera permission required' });
           return;
         }
         result = await ImagePicker.launchCameraAsync({
-          allowsEditing: true,
+          allowsEditing: Platform.OS !== 'web',
           aspect: [1, 1],
           quality: 0.7,
           base64: true,
@@ -255,7 +263,7 @@ export default function SettingsScreen({ navigation }: any) {
         }
         result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ImagePicker.MediaTypeOptions.Images,
-          allowsEditing: true,
+          allowsEditing: Platform.OS !== 'web',
           aspect: [1, 1],
           quality: 0.7,
           base64: true,
@@ -279,22 +287,8 @@ export default function SettingsScreen({ navigation }: any) {
   }, [updateUserProfilePicture]);
 
   const handleProfilePictureOptions = useCallback(() => {
-    Alert.alert('Profile Picture', 'Choose an option', [
-      { text: 'Take Photo 📷', onPress: () => handlePickProfilePicture('camera') },
-      { text: 'Choose from Gallery 🖼️', onPress: () => handlePickProfilePicture('library') },
-      { text: 'Choose 3D Clay Avatar 🎨', onPress: () => setIsAvatarPickerVisible(true) },
-      {
-        text: 'Remove Photo',
-        style: 'destructive',
-        onPress: async () => {
-          await userService.updateProfilePicture(null);
-          updateUserProfilePicture(null);
-          Toast.show({ type: 'info', text1: 'Profile picture removed' });
-        },
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }, [handlePickProfilePicture, updateUserProfilePicture]);
+    setIsProfileOptionsModalVisible(true);
+  }, []);
 
   const handleUpdateNickname = useCallback(async () => {
     const trimmedNickname = newNickname.trim();
@@ -352,6 +346,8 @@ export default function SettingsScreen({ navigation }: any) {
   }, [setNotificationsEnabled]);
 
   const setPartner = useAuthStore((state) => state.setPartner);
+  const [isLogoutModalVisible, setIsLogoutModalVisible] = useState(false);
+  const [isDeleteModalVisible, setIsDeleteModalVisible] = useState(false);
 
   const performLogout = useCallback(async () => {
     setIsLoggingOut(true);
@@ -371,63 +367,17 @@ export default function SettingsScreen({ navigation }: any) {
       logout();
     } finally {
       setIsLoggingOut(false);
+      setIsLogoutModalVisible(false);
     }
   }, [logout, setToken, setUser, setPartner]);
 
   const handleLogout = useCallback(() => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm("Are you sure you want to logout?")) {
-        performLogout();
-      }
-      return;
-    }
-
-    Alert.alert(
-      "Logout",
-      "Are you sure you want to logout? You'll need to log in again to access your account.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Logout",
-          style: "destructive",
-          onPress: performLogout,
-        }
-      ]
-    );
-  }, [performLogout]);
+    setIsLogoutModalVisible(true);
+  }, []);
 
   const handleDeleteAccount = useCallback(() => {
-    Alert.alert(
-      "Delete Account",
-      "⚠️ DANGER: This action is permanent and cannot be undone.\n\nAll your data including memories, messages, and your relationship will be permanently deleted.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Delete Account", 
-          style: "destructive", 
-          onPress: async () => {
-            setIsDeletingAccount(true);
-            try {
-              await api.delete('/auth/account');
-              await clearAuthData();
-              setToken(null);
-              setUser(null);
-              logout();
-              Toast.show({ type: 'success', text1: 'Account deleted permanently' });
-            } catch (error: any) {
-              Toast.show({ 
-                type: 'error', 
-                text1: 'Delete failed', 
-                text2: error?.response?.data?.message || 'Please contact support' 
-              });
-            } finally {
-              setIsDeletingAccount(false);
-            }
-          }
-        }
-      ]
-    );
-  }, [logout, setToken, setUser]);
+    setIsDeleteModalVisible(true);
+  }, []);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -1570,6 +1520,190 @@ export default function SettingsScreen({ navigation }: any) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* ─── Custom Logout Confirmation Modal ─────────────────── */}
+      <Modal
+        visible={isLogoutModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setIsLogoutModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.confirmModalContent}>
+            <View style={styles.confirmIconContainer}>
+              <FontAwesome name="sign-out" size={24} color="#FF2D55" />
+            </View>
+
+            <Text style={styles.confirmTitle}>Logout Confirmation</Text>
+            <Text style={styles.confirmSubtitle}>
+              Are you sure you want to logout? You'll need to log in again to access your account.
+            </Text>
+
+            <View style={styles.confirmButtons}>
+              <TouchableOpacity
+                style={[styles.confirmBtn, styles.confirmCancelBtn]}
+                onPress={() => setIsLogoutModalVisible(false)}
+                disabled={isLoggingOut}
+              >
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.confirmBtn, styles.confirmActionBtn, isLoggingOut && styles.disabledButton]}
+                onPress={performLogout}
+                disabled={isLoggingOut}
+              >
+                {isLoggingOut ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.confirmActionText}>Logout</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ─── Custom Delete Account Modal ──────────────────────── */}
+      <Modal
+        visible={isDeleteModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setIsDeleteModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.confirmModalContent}>
+            <View style={[styles.confirmIconContainer, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
+              <FontAwesome name="trash" size={24} color="#EF4444" />
+            </View>
+
+            <Text style={styles.confirmTitle}>Delete Account</Text>
+            <Text style={styles.confirmSubtitle}>
+              ⚠️ Danger: This action is permanent and cannot be undone. All your messages, memories, and relationship data will be deleted.
+            </Text>
+
+            <View style={styles.confirmButtons}>
+              <TouchableOpacity
+                style={[styles.confirmBtn, styles.confirmCancelBtn]}
+                onPress={() => setIsDeleteModalVisible(false)}
+                disabled={isDeletingAccount}
+              >
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.confirmBtn, { backgroundColor: '#EF4444' }, isDeletingAccount && styles.disabledButton]}
+                onPress={async () => {
+                  setIsDeletingAccount(true);
+                  try {
+                    await api.delete('/auth/account');
+                    await clearAuthData();
+                    setToken(null);
+                    setUser(null);
+                    logout();
+                    Toast.show({ type: 'success', text1: 'Account deleted permanently' });
+                  } catch (error: any) {
+                    Toast.show({
+                      type: 'error',
+                      text1: 'Delete failed',
+                      text2: error?.response?.data?.message || 'Please contact support',
+                    });
+                  } finally {
+                    setIsDeletingAccount(false);
+                    setIsDeleteModalVisible(false);
+                  }
+                }}
+                disabled={isDeletingAccount}
+              >
+                {isDeletingAccount ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.confirmActionText}>Delete Account</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ─── Profile Picture Options Modal ────────────────────── */}
+      <Modal
+        visible={isProfileOptionsModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setIsProfileOptionsModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setIsProfileOptionsModalVisible(false)}
+        >
+          <View style={styles.profileOptionContent}>
+            <Text style={styles.modalTitle}>Profile Picture 📸</Text>
+            <Text style={styles.modalSubtitle}>Update your avatar photo shown across the app</Text>
+
+            <TouchableOpacity
+              style={styles.profileOptionItem}
+              onPress={() => handlePickProfilePicture('library')}
+            >
+              <View style={[styles.iconContainer, { backgroundColor: 'rgba(255, 92, 151, 0.14)' }]}>
+                <FontAwesome name="image" size={18} color={COLORS.primary} />
+              </View>
+              <Text style={styles.profileOptionText}>Choose from Gallery</Text>
+              <FontAwesome name="chevron-right" size={12} color="#555" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.profileOptionItem}
+              onPress={() => handlePickProfilePicture('camera')}
+            >
+              <View style={[styles.iconContainer, { backgroundColor: 'rgba(77, 150, 255, 0.14)' }]}>
+                <FontAwesome name="camera" size={18} color="#4D96FF" />
+              </View>
+              <Text style={styles.profileOptionText}>Take Photo with Camera</Text>
+              <FontAwesome name="chevron-right" size={12} color="#555" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.profileOptionItem}
+              onPress={() => {
+                setIsProfileOptionsModalVisible(false);
+                setIsAvatarPickerVisible(true);
+              }}
+            >
+              <View style={[styles.iconContainer, { backgroundColor: 'rgba(107, 203, 119, 0.14)' }]}>
+                <FontAwesome name="paint-brush" size={18} color="#6BCB77" />
+              </View>
+              <Text style={styles.profileOptionText}>Choose 3D Clay Avatar</Text>
+              <FontAwesome name="chevron-right" size={12} color="#555" />
+            </TouchableOpacity>
+
+            {user?.profile_picture && (
+              <TouchableOpacity
+                style={[styles.profileOptionItem, { borderBottomWidth: 0 }]}
+                onPress={async () => {
+                  setIsProfileOptionsModalVisible(false);
+                  await userService.updateProfilePicture(null);
+                  updateUserProfilePicture(null);
+                  Toast.show({ type: 'info', text1: 'Profile picture removed' });
+                }}
+              >
+                <View style={[styles.iconContainer, { backgroundColor: 'rgba(239, 68, 68, 0.14)' }]}>
+                  <FontAwesome name="trash" size={18} color={COLORS.danger} />
+                </View>
+                <Text style={[styles.profileOptionText, { color: COLORS.danger }]}>Remove Photo</Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.profileOptionCancelBtn}
+              onPress={() => setIsProfileOptionsModalVisible(false)}
+            >
+              <Text style={styles.confirmCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 }
@@ -1966,5 +2100,101 @@ const styles = StyleSheet.create({
     color: '#4CAF50',
     fontSize: 13,
     fontWeight: 'bold',
+  },
+  confirmModalContent: {
+    backgroundColor: '#14141F',
+    borderRadius: 24,
+    padding: 24,
+    width: '85%',
+    maxWidth: 380,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2A2A38',
+  },
+  confirmIconContainer: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255, 45, 85, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  confirmTitle: {
+    color: '#ffffff',
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  confirmSubtitle: {
+    color: '#8E9BAE',
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  confirmButtons: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  confirmBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmCancelBtn: {
+    backgroundColor: '#22222E',
+    borderWidth: 1,
+    borderColor: '#333344',
+  },
+  confirmActionBtn: {
+    backgroundColor: '#FF2D55',
+  },
+  confirmCancelText: {
+    color: '#aaaaaa',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  confirmActionText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  profileOptionContent: {
+    backgroundColor: '#14141F',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: '#2A2A38',
+  },
+  profileOptionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222230',
+  },
+  profileOptionText: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
+    marginLeft: 12,
+  },
+  profileOptionCancelBtn: {
+    marginTop: 20,
+    backgroundColor: '#22222E',
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
