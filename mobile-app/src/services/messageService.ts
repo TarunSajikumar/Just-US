@@ -1,5 +1,77 @@
-import { api } from './api';
+import { api, BASE_URL } from './api';
 import { Platform } from 'react-native';
+
+const MEDIA_UPLOAD_TIMEOUT = 120000; // 2 minutes for large video/audio uploads
+
+const EXT_FROM_MIME: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/heic': 'heic',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'audio/mp4': 'm4a',
+  'audio/m4a': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+  'audio/mpeg': 'mp3',
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+};
+
+const MIME_FROM_EXT: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  heic: 'image/heic',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  pdf: 'application/pdf',
+};
+
+export const resolveMediaUrl = (url?: string | null): string | undefined => {
+  if (!url) return undefined;
+  if (
+    url.startsWith('http://') ||
+    url.startsWith('https://') ||
+    url.startsWith('file://') ||
+    url.startsWith('content://') ||
+    url.startsWith('blob:') ||
+    url.startsWith('data:')
+  ) {
+    return url;
+  }
+  const serverOrigin = BASE_URL.replace(/\/api\/?$/, '');
+  return `${serverOrigin}${url.startsWith('/') ? '' : '/'}${url}`;
+};
+
+const deriveFilenameAndMime = (
+  uri: string,
+  fallbackExt: string,
+  fallbackMime: string,
+  providedName?: string | null,
+  providedMime?: string | null,
+) => {
+  const rawName = (providedName || uri.split('?')[0].split('/').pop() || '').trim();
+  const rawExt = rawName.includes('.') ? rawName.split('.').pop()?.toLowerCase() : undefined;
+  const baseMime = providedMime?.split(';')[0]?.trim().toLowerCase();
+  const mimeType = baseMime || (rawExt && MIME_FROM_EXT[rawExt]) || fallbackMime;
+  const ext = rawExt || EXT_FROM_MIME[mimeType] || fallbackExt;
+  const safeBase = rawName && rawName.includes('.') ? rawName : `media_${Date.now()}.${ext}`;
+  return { filename: safeBase, mimeType, ext };
+};
 
 const prepareFileForFormData = async (uri: string, filename: string, mimeType: string) => {
   if (Platform.OS === 'web') {
@@ -16,7 +88,12 @@ const prepareFileForFormData = async (uri: string, filename: string, mimeType: s
     } else {
       const res = await fetch(uri);
       const blob = await res.blob();
-      return new File([blob], filename, { type: mimeType });
+      const resolvedMime = (blob.type && blob.type.split(';')[0]) || mimeType;
+      const extFromBlob = EXT_FROM_MIME[resolvedMime];
+      const finalName = extFromBlob && !filename.endsWith(`.${extFromBlob}`)
+        ? `${filename.replace(/\.[^.]+$/, '')}.${extFromBlob}`
+        : filename;
+      return new File([blob], finalName, { type: resolvedMime });
     }
   } else {
     return {
@@ -47,6 +124,7 @@ export interface ChatMessage {
   is_edited?: boolean;
   is_view_once?: boolean;
   is_viewed?: boolean;
+  is_played?: boolean;
   saved_in_chat?: boolean;
 }
 
@@ -87,19 +165,28 @@ export const messageService = {
     partnerId: string,
     uri: string,
     mediaType: 'photo' | 'video',
-    isViewOnce: boolean = false
+    isViewOnce: boolean = false,
+    options?: { mimeType?: string | null; fileName?: string | null }
   ): Promise<ChatMessage> => {
     const formData = new FormData();
     formData.append('partnerId', partnerId);
     formData.append('mediaType', mediaType);
     if (isViewOnce) formData.append('isViewOnce', 'true');
-    const filename = uri.split('/').pop() || `media_${Date.now()}.${mediaType === 'photo' ? 'jpg' : 'mp4'}`;
-    const mimeType = mediaType === 'photo' ? 'image/jpeg' : 'video/mp4';
+
+    const { filename, mimeType } = deriveFilenameAndMime(
+      uri,
+      mediaType === 'photo' ? 'jpg' : 'mp4',
+      mediaType === 'photo' ? 'image/jpeg' : 'video/mp4',
+      options?.fileName,
+      options?.mimeType,
+    );
 
     const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
     formData.append('file', fileToUpload);
 
-    const response = await api.post('/messages/media', formData);
+    const response = await api.post('/messages/media', formData, {
+      timeout: MEDIA_UPLOAD_TIMEOUT,
+    });
     return response.data.message;
   },
 
@@ -149,17 +236,30 @@ export const messageService = {
    * POST /api/messages/media
    * Upload and send a voice message.
    */
-  sendVoiceMessage: async (partnerId: string, uri: string): Promise<ChatMessage> => {
+  sendVoiceMessage: async (
+    partnerId: string,
+    uri: string,
+    duration?: number
+  ): Promise<ChatMessage> => {
     const formData = new FormData();
     formData.append('partnerId', partnerId);
     formData.append('mediaType', 'audio');
-    const filename = uri.split('/').pop() || `voice_${Date.now()}.m4a`;
-    const mimeType = 'audio/m4a';
+    if (typeof duration === 'number' && duration > 0) {
+      formData.append('voiceDuration', String(Math.round(duration)));
+    }
+    const { filename, mimeType } = deriveFilenameAndMime(
+      uri,
+      'm4a',
+      'audio/mp4',
+      `voice_${Date.now()}.m4a`,
+    );
 
     const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
     formData.append('file', fileToUpload);
 
-    const response = await api.post('/messages/media', formData);
+    const response = await api.post('/messages/media', formData, {
+      timeout: MEDIA_UPLOAD_TIMEOUT,
+    });
     return response.data.message;
   },
 
@@ -177,7 +277,9 @@ export const messageService = {
     const fileToUpload = await prepareFileForFormData(uri, filename, mimeType);
     formData.append('file', fileToUpload);
 
-    const response = await api.post('/messages/media', formData);
+    const response = await api.post('/messages/media', formData, {
+      timeout: MEDIA_UPLOAD_TIMEOUT,
+    });
     return response.data.message;
   },
 
@@ -211,5 +313,13 @@ export const messageService = {
    */
   saveInChat: async (messageId: string): Promise<void> => {
     await api.post(`/messages/${messageId}/save-in-chat`);
+  },
+
+  /**
+   * POST /api/messages/:messageId/voice-played
+   * Marks a voice note/audio message as played/listened by receiver.
+   */
+  markVoicePlayed: async (messageId: string): Promise<void> => {
+    await api.post(`/messages/${messageId}/voice-played`);
   },
 };

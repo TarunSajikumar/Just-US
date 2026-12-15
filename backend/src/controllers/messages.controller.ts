@@ -70,6 +70,7 @@ export const getMessages = async (req: AuthRequest, res: Response) => {
         is_pinned: m.is_pinned || false,
         is_view_once: m.is_view_once || false,
         is_viewed: m.is_viewed || false,
+        is_played: m.is_played || false,
         saved_in_chat: m.saved_in_chat || false,
         is_saved: m.is_saved_by?.some((id: any) => id.toString() === userId.toString()) || false,
         is_edited: m.is_edited || false,
@@ -320,10 +321,16 @@ export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const partnerObjectId = new mongoose.Types.ObjectId(partnerId);
 
-    let mediaUrl = req.file.path || (req.file as any).secure_url;
+    let mediaUrl = (req.file as any).secure_url ||
+      (typeof req.file.path === 'string' && /^https?:\/\//i.test(req.file.path) ? req.file.path : '');
+
+    if (!mediaUrl && req.file.filename) {
+      mediaUrl = `/uploads/chat/${req.file.filename}`;
+    }
+
     if (!mediaUrl && req.file.buffer) {
       const b64 = req.file.buffer.toString('base64');
-      const mime = req.file.mimetype || (mediaType === 'photo' ? 'image/jpeg' : mediaType === 'video' ? 'video/mp4' : 'audio/m4a');
+      const mime = req.file.mimetype || (mediaType === 'photo' ? 'image/jpeg' : mediaType === 'video' ? 'video/mp4' : 'audio/mp4');
       mediaUrl = `data:${mime};base64,${b64}`;
     }
 
@@ -717,6 +724,42 @@ export const saveInChat = async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error("saveInChat error:", error);
     return res.status(500).json({ message: "Failed to save message in chat" });
+  }
+};
+
+/**
+ * POST /api/messages/:messageId/voice-played
+ * Marks a voice note/audio message as played/listened by the receiver.
+ */
+export const markVoicePlayed = async (req: AuthRequest, res: Response) => {
+  const { messageId } = req.params;
+  try {
+    const msg = await Message.findByIdAndUpdate(
+      messageId,
+      { is_played: true, played_at: new Date() },
+      { new: true }
+    );
+    if (!msg) return res.status(404).json({ message: "Message not found" });
+
+    const io = getIO();
+    if (io && msg.sender_id && msg.receiver_id) {
+      const room = [msg.sender_id.toString(), msg.receiver_id.toString()].sort().join("-");
+      io.to(room).emit("voice_played", {
+        messageId,
+        playedAt: msg.played_at,
+        senderId: msg.sender_id.toString(),
+      });
+      io.to(msg.sender_id.toString()).emit("voice_played", {
+        messageId,
+        playedAt: msg.played_at,
+        senderId: msg.sender_id.toString(),
+      });
+    }
+
+    return res.json({ success: true, message: msg });
+  } catch (error) {
+    console.error("markVoicePlayed error:", error);
+    return res.status(500).json({ message: "Failed to mark voice note as played" });
   }
 };
 

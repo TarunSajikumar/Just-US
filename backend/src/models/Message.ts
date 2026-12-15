@@ -65,6 +65,14 @@ const messageSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    is_played: {
+      type: Boolean,
+      default: false,
+    },
+    played_at: {
+      type: Date,
+      default: null,
+    },
     saved_in_chat: {
       type: Boolean,
       default: false,

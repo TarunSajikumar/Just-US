@@ -172,6 +172,11 @@ class SocketService {
     this.socket?.emit('save_in_chat', { messageId, partnerId });
   }
 
+  /** Emit voice note played event */
+  voicePlayed(messageId: string, partnerId: string) {
+    this.socket?.emit('voice_played', { messageId, partnerId });
+  }
+
   /** Emit mini-game move event */
   sendGameMove(partnerId: string, gameType: string, gameState: any) {
     this.socket?.emit('game_move', { partnerId, gameType, gameState });
@@ -205,6 +210,12 @@ class SocketService {
   onMessageSavedInChat(callback: (data: { messageId: string }) => void) {
     this.socket?.off('message_saved_in_chat');
     this.socket?.on('message_saved_in_chat', callback);
+  }
+
+  /** Listen for voice note played/listened events */
+  onVoicePlayed(callback: (data: { messageId: string; playedAt?: string }) => void) {
+    this.socket?.off('voice_played');
+    this.socket?.on('voice_played', callback);
   }
 
   /** Listen for live game moves */

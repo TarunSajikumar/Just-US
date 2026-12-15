@@ -31,12 +31,11 @@ import { ThumbKissModal } from '../../components/ThumbKissModal';
 import { StreakModal } from '../../components/StreakModal';
 import { socketService } from '../../services/socket';
 import { useAuthStore } from '../../store/authStore';
-import { messageService, ChatMessage } from '../../services/messageService';
+import { messageService, ChatMessage, resolveMediaUrl } from '../../services/messageService';
 import { api } from '../../services/api';
 import { FontAwesome, Ionicons, Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
 import Toast from 'react-native-toast-message';
 import Animated, {
   FadeIn,
@@ -144,16 +143,19 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
 
     setIsProcessing(true);
     try {
+      const status = await recording.getStatusAsync().catch(() => null);
       await recording.stopAndUnloadAsync();
       const uri = recording.getURI();
-      const duration = recordingDuration;
+      const durationMs = typeof status?.durationMillis === 'number' ? status.durationMillis : 0;
+      const duration = Math.max(recordingDuration, Math.round(durationMs / 1000));
 
-      if (uri && duration >= 1) {
-        const fileName = `voice_${Date.now()}.m4a`;
-        const destination = `${(FileSystem as any).cacheDirectory}${fileName}`;
-        await FileSystem.copyAsync({ from: uri, to: destination });
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+      }).catch(() => {});
 
-        onSendVoice(destination, duration);
+      if (uri && (duration >= 1 || durationMs >= 500)) {
+        onSendVoice(uri, Math.max(1, duration));
       } else {
         Toast.show({ type: 'error', text1: 'Voice message too short (min 1s)' });
       }
@@ -620,6 +622,16 @@ export default function ChatScreen({ navigation }: any) {
         );
       });
 
+      // Voice Note Played/Listened sync
+      socketService.onVoicePlayed(({ messageId }) => {
+        if (!isMounted.current) return;
+        setMessages((prev) =>
+          Array.isArray(prev)
+            ? prev.map((msg) => msg.id === messageId ? { ...msg, is_played: true } : msg)
+            : []
+        );
+      });
+
       // Live game moves
       socketService.onGameMove((moveData) => {
         if (!isMounted.current) return;
@@ -725,9 +737,8 @@ export default function ChatScreen({ navigation }: any) {
 
       try {
         // Upload voice
-        const saved = await messageService.sendVoiceMessage(partnerId, voiceUri);
-        // Include voice duration updates if backend returned it
-        saved.voice_duration = duration;
+        const saved = await messageService.sendVoiceMessage(partnerId, voiceUri, duration);
+        saved.voice_duration = saved.voice_duration || duration;
 
         if (isMounted.current) {
           setMessages((prev) =>
@@ -735,10 +746,15 @@ export default function ChatScreen({ navigation }: any) {
           );
           socketService.sendMessage(partnerId, saved);
         }
-      } catch (err) {
+      } catch (err: any) {
+        console.error('Failed to send voice message:', err);
         if (isMounted.current) {
           setMessages((prev) => prev.filter((msg) => msg.id !== tempId));
-          Toast.show({ type: 'error', text1: 'Failed to send voice message' });
+          Toast.show({
+            type: 'error',
+            text1: 'Failed to send voice message',
+            text2: err?.response?.data?.message || err?.message,
+          });
         }
       } finally {
         if (isMounted.current) {
@@ -774,6 +790,17 @@ export default function ChatScreen({ navigation }: any) {
     }
   }, [partnerId]);
 
+  const handleVoicePlayed = useCallback(async (messageId: string) => {
+    if (!partnerId) return;
+    try {
+      await messageService.markVoicePlayed(messageId);
+      socketService.voicePlayed(messageId, partnerId);
+      setMessages(prev => prev.map(m => m.id === messageId ? { ...m, is_played: true } : m));
+    } catch (err) {
+      console.error('Failed to mark voice note as played:', err);
+    }
+  }, [partnerId]);
+
   // ─── Send Media / Document ─────────────────────────────────────────────────
   const handleSendMedia = useCallback(async () => {
     try {
@@ -788,7 +815,7 @@ export default function ChatScreen({ navigation }: any) {
       if (finalStatus !== 'granted') {
         Alert.alert(
           'Gallery Permission Needed 🖼️',
-          'JustUs needs permission to access your photo gallery so you can send photos in chat.',
+          'JustUs needs permission to access your photo & video gallery so you can send media in chat.',
           [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Open Settings', onPress: () => Linking.openSettings() },
@@ -797,10 +824,10 @@ export default function ChatScreen({ navigation }: any) {
         return;
       }
 
-      // Permission is granted! Open device gallery directly
+      // Permission is granted! Open device gallery for both photos & videos
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: Platform.OS !== 'web',
+        mediaTypes: ['images', 'videos'],
+        allowsEditing: false,
         quality: 0.8,
         allowsMultipleSelection: Platform.OS !== 'web',
         selectionLimit: MAX_SELECTION,
@@ -808,20 +835,23 @@ export default function ChatScreen({ navigation }: any) {
 
       if (!result.canceled && result.assets && result.assets.length > 0 && partnerId) {
         setIsSendingMedia(true);
+        const userId = user?.id || user?._id || '';
+        let activeTempId: string | null = null;
         try {
           for (const asset of result.assets) {
-            const tempId = `temp_media_${Date.now()}`;
-            const userId = user?.id || user?._id || '';
+            const mediaType: 'photo' | 'video' = asset.type === 'video' ? 'video' : 'photo';
+            const tempId = `temp_media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            activeTempId = tempId;
 
             const optimisticMsg: ChatMessage = {
               id: tempId,
               sender_id: userId,
-              message: '📷 Sent a photo',
+              message: mediaType === 'video' ? '🎥 Sent a video' : '📷 Sent a photo',
               read: false,
               created_at: new Date().toISOString(),
               status: 'sent',
               media_url: asset.uri,
-              media_type: 'photo',
+              media_type: mediaType,
               is_view_once: isViewOnceMode,
               isTemp: true,
             };
@@ -832,9 +862,14 @@ export default function ChatScreen({ navigation }: any) {
             const mediaMessage = await messageService.sendMedia(
               partnerId,
               asset.uri,
-              'photo',
-              isViewOnceMode
+              mediaType,
+              isViewOnceMode,
+              {
+                mimeType: asset.mimeType,
+                fileName: asset.fileName,
+              },
             );
+            activeTempId = null;
             if (isMounted.current) {
               setMessages((prev) =>
                 prev.map((msg) => (msg.id === tempId ? { ...mediaMessage, status: 'sent' } : msg))
@@ -844,9 +879,16 @@ export default function ChatScreen({ navigation }: any) {
           }
           if (isViewOnceMode) setIsViewOnceMode(false);
           setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-        } catch (error) {
+        } catch (error: any) {
           console.error('Failed to send media:', error);
-          Toast.show({ type: 'error', text1: 'Failed to send photo' });
+          if (isMounted.current && activeTempId) {
+            setMessages((prev) => prev.filter((msg) => msg.id !== activeTempId));
+          }
+          Toast.show({
+            type: 'error',
+            text1: 'Failed to send media',
+            text2: error?.response?.data?.message || error?.message,
+          });
         } finally {
           if (isMounted.current) {
             setIsSendingMedia(false);
@@ -856,7 +898,7 @@ export default function ChatScreen({ navigation }: any) {
     } catch (error) {
       console.error('Gallery picker error:', error);
     }
-  }, [partnerId, isViewOnceMode]);
+  }, [partnerId, isViewOnceMode, user?.id, user?._id]);
 
   const captureCameraPhoto = async () => {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -866,27 +908,60 @@ export default function ChatScreen({ navigation }: any) {
     }
 
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
+      mediaTypes: ['images', 'videos'],
+      allowsEditing: false,
       quality: 0.8,
     });
 
     if (!result.canceled && result.assets && result.assets[0] && partnerId) {
+      const asset = result.assets[0];
+      const mediaType: 'photo' | 'video' = asset.type === 'video' ? 'video' : 'photo';
+      const userId = user?.id || user?._id || '';
+      const tempId = `temp_cam_${Date.now()}`;
+
+      const optimisticMsg: ChatMessage = {
+        id: tempId,
+        sender_id: userId,
+        message: mediaType === 'video' ? '🎥 Sent a video' : '📷 Sent a photo',
+        read: false,
+        created_at: new Date().toISOString(),
+        status: 'sent',
+        media_url: asset.uri,
+        media_type: mediaType,
+        is_view_once: isViewOnceMode,
+        isTemp: true,
+      };
+
+      setMessages((prev) => [...prev, optimisticMsg]);
       setIsSendingMedia(true);
       try {
         const mediaMessage = await messageService.sendMedia(
           partnerId,
-          result.assets[0].uri,
-          'photo',
-          isViewOnceMode
+          asset.uri,
+          mediaType,
+          isViewOnceMode,
+          {
+            mimeType: asset.mimeType,
+            fileName: asset.fileName,
+          },
         );
         if (isMounted.current) {
-          setMessages((prev) => [...prev, mediaMessage]);
+          setMessages((prev) =>
+            prev.map((msg) => (msg.id === tempId ? { ...mediaMessage, status: 'sent' } : msg))
+          );
           socketService.sendMedia(partnerId, mediaMessage);
           if (isViewOnceMode) setIsViewOnceMode(false);
         }
         setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-      } catch (error) {
-        Toast.show({ type: 'error', text1: 'Failed to send photo' });
+      } catch (error: any) {
+        if (isMounted.current) {
+          setMessages((prev) => prev.filter((msg) => msg.id !== tempId));
+        }
+        Toast.show({
+          type: 'error',
+          text1: mediaType === 'video' ? 'Failed to send video' : 'Failed to send photo',
+          text2: error?.response?.data?.message || error?.message,
+        });
       } finally {
         if (isMounted.current) {
           setIsSendingMedia(false);
@@ -988,8 +1063,9 @@ export default function ChatScreen({ navigation }: any) {
         audioRef.current = null;
       }
 
+      const resolvedUri = resolveMediaUrl(uri) || uri;
       const { sound } = await Audio.Sound.createAsync(
-        { uri },
+        { uri: resolvedUri },
         { shouldPlay: true }
       );
       audioRef.current = sound;
@@ -1325,12 +1401,16 @@ export default function ChatScreen({ navigation }: any) {
             isSaved={isSaved}
             isViewOnce={item.is_view_once}
             isViewed={item.is_viewed}
+            isPlayed={item.is_played}
             savedInChat={item.saved_in_chat}
             onViewOnceOpened={() => handleViewOnceOpened(item.id)}
             onSaveInChat={() => handleSaveInChat(item.id)}
             onPlayVoice={() => {
               if (item.media_url) {
                 playVoiceMessage(item.id, item.media_url);
+              }
+              if (!item.is_played && item.sender_id !== (user?.id || user?._id)) {
+                handleVoicePlayed(item.id);
               }
             }}
             onDelete={() => handleDeleteMessage(item.id)}
@@ -1357,7 +1437,7 @@ export default function ChatScreen({ navigation }: any) {
       pinnedMessages, savedMessages, isPlayingVoice, playVoiceMessage,
       handlePinMessage, handleUnpinMessage, handleSaveMessage, handleUnsaveMessage,
       handleShareMessage, handleCopyMessage, handleForwardMessage, handleEditMessage,
-      selectedMessages, toggleMessageSelection, isSelectionMode, handleViewOnceOpened, handleSaveInChat]
+      selectedMessages, toggleMessageSelection, isSelectionMode, handleViewOnceOpened, handleSaveInChat, handleVoicePlayed]
   );
 
   if (!partnerId) {
@@ -1524,10 +1604,13 @@ export default function ChatScreen({ navigation }: any) {
         <ChatInput
           onSendMessage={handleSend}
           onSendMedia={handleSendMedia}
+          onCameraPress={captureCameraPhoto}
           onTyping={handleTyping}
           partnerId={partnerId}
           isSendingMedia={isSendingMedia}
           isSending={isSending}
+          isViewOnceMode={isViewOnceMode}
+          onToggleViewOnce={() => setIsViewOnceMode((prev) => !prev)}
           voiceRecorder={<VoiceRecorder onSendVoice={handleSendVoice} />}
         />
         {!isKeyboardOpen && (

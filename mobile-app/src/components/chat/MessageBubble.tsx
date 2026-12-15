@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, Modal, Linking } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
+import { Video, ResizeMode } from 'expo-av';
 import { COLORS } from '../../theme/colors';
+import { resolveMediaUrl } from '../../services/messageService';
 import Animated, { FadeInUp, FadeInRight, FadeInLeft, Layout } from 'react-native-reanimated';
 
 interface MessageBubbleProps {
@@ -39,6 +41,7 @@ interface MessageBubbleProps {
   isSaved?: boolean;
   isViewOnce?: boolean;
   isViewed?: boolean;
+  isPlayed?: boolean;
   savedInChat?: boolean;
   onViewOnceOpened?: () => void;
   onSaveInChat?: () => void;
@@ -81,12 +84,15 @@ export const MessageBubble = ({
   isSaved = false,
   isViewOnce = false,
   isViewed = false,
+  isPlayed = false,
   savedInChat = false,
   onViewOnceOpened,
   onSaveInChat,
 }: MessageBubbleProps) => {
   const [showActions, setShowActions] = useState(false);
   const [imageModalVisible, setImageModalVisible] = useState(false);
+  const [videoModalVisible, setVideoModalVisible] = useState(false);
+  const resolvedMediaUrl = resolveMediaUrl(mediaUrl);
 
   const dateObj = new Date(timestamp);
   const isInvalid = isNaN(dateObj.getTime());
@@ -174,7 +180,7 @@ export const MessageBubble = ({
         style={[styles.bubble, isMe ? styles.myBubble : styles.partnerBubble]}
       >
         {/* Photo preview */}
-        {mediaUrl && mediaType === 'photo' && (
+        {resolvedMediaUrl && mediaType === 'photo' && (
           isViewOnce && !savedInChat ? (
             isViewed && !isMe ? (
               <View style={styles.viewOnceOpenedBox}>
@@ -199,7 +205,7 @@ export const MessageBubble = ({
             )
           ) : (
             <TouchableOpacity onPress={() => setImageModalVisible(true)}>
-              <Image source={{ uri: mediaUrl }} style={styles.mediaImage} resizeMode="cover" />
+              <Image source={{ uri: resolvedMediaUrl }} style={styles.mediaImage} resizeMode="cover" />
               {savedInChat && (
                 <View style={styles.savedInChatBadge}>
                   <FontAwesome name="bookmark" size={10} color="#fff" style={{ marginRight: 4 }} />
@@ -211,15 +217,19 @@ export const MessageBubble = ({
         )}
 
         {/* Video preview */}
-        {mediaUrl && mediaType === 'video' && (
-          <View style={styles.videoContainer}>
-            <FontAwesome name="play-circle" size={40} color="#fff" />
-            <Text style={styles.videoLabel}>Video</Text>
-          </View>
+        {resolvedMediaUrl && mediaType === 'video' && (
+          <TouchableOpacity
+            style={styles.videoContainer}
+            onPress={() => setVideoModalVisible(true)}
+            activeOpacity={0.85}
+          >
+            <FontAwesome name="play-circle" size={44} color="#fff" />
+            <Text style={styles.videoLabel}>Tap to play video</Text>
+          </TouchableOpacity>
         )}
 
         {/* Voice/Audio player */}
-        {resolvedIsVoice && mediaUrl && (
+        {resolvedIsVoice && resolvedMediaUrl && (
           <TouchableOpacity
             style={styles.voicePlayer}
             onPress={onPlayVoice}
@@ -236,16 +246,16 @@ export const MessageBubble = ({
         )}
 
         {/* Document card */}
-        {mediaUrl && mediaType === 'document' && (
+        {resolvedMediaUrl && mediaType === 'document' && (
           <TouchableOpacity
             style={styles.documentContainer}
-            onPress={() => Linking.openURL(mediaUrl)}
+            onPress={() => Linking.openURL(resolvedMediaUrl)}
             activeOpacity={0.7}
           >
             <FontAwesome name="file-text" size={28} color={isMe ? "#fff" : COLORS.primary} />
             <View style={styles.documentInfo}>
               <Text style={[styles.documentName, { color: isMe ? '#fff' : '#fff' }]} numberOfLines={1}>
-                {mediaUrl.split('/').pop() || 'Document.pdf'}
+                {resolvedMediaUrl.split('/').pop() || 'Document.pdf'}
               </Text>
               <Text style={[styles.documentSize, { color: isMe ? '#eee' : COLORS.subtext }]}>
                 Tap to open document
@@ -274,7 +284,13 @@ export const MessageBubble = ({
         <Text style={styles.timestamp}>
           {formattedTime}{isEdited ? ' (edited)' : ''}
         </Text>
-        {isMe && renderStatusTicks(status || (seen ? 'read' : 'sent'))}
+        {resolvedIsVoice ? (
+          <Text style={[styles.playedStatusText, { color: isPlayed ? '#FF2D55' : '#888888', marginLeft: 5 }]}>
+            • {isPlayed ? 'Listened 🎧' : 'Sent'}
+          </Text>
+        ) : (
+          isMe && renderStatusTicks(status || (seen ? 'read' : 'sent'))
+        )}
       </View>
     </Animated.View>
   );
@@ -423,13 +439,13 @@ export const MessageBubble = ({
       </Modal>
 
       {/* Full-screen image modal */}
-      {mediaUrl && mediaType === 'photo' && (
+      {resolvedMediaUrl && mediaType === 'photo' && (
         <Modal visible={imageModalVisible} transparent animationType="fade" onRequestClose={() => setImageModalVisible(false)}>
           <View style={styles.imageModalOverlay}>
             <TouchableOpacity style={styles.imageModalClose} onPress={() => setImageModalVisible(false)}>
               <FontAwesome name="times" size={24} color="#fff" />
             </TouchableOpacity>
-            <Image source={{ uri: mediaUrl }} style={styles.fullImage} resizeMode="contain" />
+            <Image source={{ uri: resolvedMediaUrl }} style={styles.fullImage} resizeMode="contain" />
 
             {/* Snapchat style Save in Chat option */}
             {onSaveInChat && !savedInChat && (
@@ -444,6 +460,24 @@ export const MessageBubble = ({
                 <Text style={styles.saveInChatModalText}>Save to Chat</Text>
               </TouchableOpacity>
             )}
+          </View>
+        </Modal>
+      )}
+
+      {/* Full-screen video player modal */}
+      {resolvedMediaUrl && mediaType === 'video' && (
+        <Modal visible={videoModalVisible} transparent animationType="fade" onRequestClose={() => setVideoModalVisible(false)}>
+          <View style={styles.imageModalOverlay}>
+            <TouchableOpacity style={styles.imageModalClose} onPress={() => setVideoModalVisible(false)}>
+              <FontAwesome name="times" size={24} color="#fff" />
+            </TouchableOpacity>
+            <Video
+              source={{ uri: resolvedMediaUrl }}
+              style={styles.fullImage}
+              useNativeControls
+              resizeMode={ResizeMode.CONTAIN}
+              shouldPlay
+            />
           </View>
         </Modal>
       )}
@@ -610,6 +644,10 @@ const styles = StyleSheet.create({
   timestamp: {
     color: COLORS.subtext,
     fontSize: 10,
+  },
+  playedStatusText: {
+    fontSize: 10,
+    fontWeight: 'bold',
   },
   actionOverlay: {
     flex: 1,

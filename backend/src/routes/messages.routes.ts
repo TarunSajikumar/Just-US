@@ -19,6 +19,7 @@ import {
   getUnreadCount,
   markViewOnceViewed,
   saveInChat,
+  markVoicePlayed,
 } from '../controllers/messages.controller';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { upload } from '../middleware/uploadMiddleware';
@@ -45,6 +46,7 @@ router.post('/save/:messageId', authMiddleware, saveMessage);
 router.delete('/save/:messageId', authMiddleware, unsaveMessage);
 router.post('/:messageId/view-once', authMiddleware, markViewOnceViewed);
 router.post('/:messageId/save-in-chat', authMiddleware, saveInChat);
+router.post('/:messageId/voice-played', authMiddleware, markVoicePlayed);
 router.put('/:messageId', authMiddleware, editMessage);
 router.post('/:messageId/delete-for-me', authMiddleware, deleteMessageForMe);
 router.post('/:messageId/forward', authMiddleware, forwardMessage);

@@ -80,6 +80,21 @@ export const http = axios.create({
 
 // Debug interceptors
 http.interceptors.request.use((config) => {
+  const isFormData =
+    (typeof FormData !== 'undefined' && config.data instanceof FormData) ||
+    (config.data && typeof (config.data as any).getParts === 'function');
+
+  // Let React Native / browser XHR set multipart/form-data with its own boundary.
+  // In Axios 1.7+, leaving 'application/json' causes FormData to be JSON-stringified,
+  // and setting false prevents fallback to 'application/x-www-form-urlencoded'.
+  if (isFormData) {
+    if (typeof (config.headers as any)?.setContentType === 'function') {
+      (config.headers as any).setContentType(false);
+    } else if (config.headers) {
+      (config.headers as any)['Content-Type'] = false;
+    }
+  }
+
   const method = config.method?.toUpperCase() || 'UNKNOWN';
   const url = `${config.baseURL || ''}${config.url || ''}`;
   console.log(
