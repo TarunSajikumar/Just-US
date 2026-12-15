@@ -7,12 +7,22 @@ import * as Device from 'expo-device';
 // Determine the API base URL dynamically for development
 const getDevApiUrl = (): string => {
   try {
-    // Priority 1: Web platform in browser — resolve relative to browser hostname
+    // Priority 1: Web platform in browser — use local backend on localhost/LAN, otherwise production API
     if (Platform.OS === 'web') {
       const hostname = typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : 'localhost';
-      const webUrl = `http://${hostname}:5000/api`;
-      console.log(`🌐 Running on Web Browser. Using API URL: ${webUrl}`);
-      return webUrl;
+      const isLocalHost =
+        hostname === 'localhost' ||
+        hostname === '127.0.0.1' ||
+        hostname.startsWith('192.168.') ||
+        hostname.startsWith('10.');
+      if (isLocalHost) {
+        const webUrl = `http://${hostname}:5000/api`;
+        console.log(`🌐 Running on Web Browser. Using API URL: ${webUrl}`);
+        return webUrl;
+      }
+      const prodWebUrl = process.env.EXPO_PUBLIC_API_URL || 'https://just-us-m04s.onrender.com/api';
+      console.log(`🌐 Running on Web Browser. Using Production API URL: ${prodWebUrl}`);
+      return prodWebUrl;
     }
 
     // Priority 2: Use EXPO_PUBLIC_API_URL_DEV if it's explicitly set to something other than localhost
@@ -62,7 +72,7 @@ const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
 
 export const BASE_URL = isDev
   ? getDevApiUrl()
-  : process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:5000/api';
+  : process.env.EXPO_PUBLIC_API_URL || 'https://just-us-m04s.onrender.com/api';
 
 console.log(`🌐 HTTP BASE_URL: ${BASE_URL}`);
 

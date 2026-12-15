@@ -31,7 +31,7 @@ const app = express();
 // Middleware
 app.use(cors({
   origin: true, // Allow all origins during development, or specify your app's origin
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
   optionsSuccessStatus: 200,
 }));
