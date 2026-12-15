@@ -77,10 +77,11 @@ class SocketService {
 
         this.socket = io(SOCKET_URL, {
           auth: { token },
-          transports: ['websocket'],
+          transports: ['websocket', 'polling'],
+          upgrade: true,
           reconnection: true,
-          reconnectionDelay: 1000,
-          reconnectionDelayMax: 5000,
+          reconnectionDelay: 500,
+          reconnectionDelayMax: 4000,
           reconnectionAttempts: Infinity,
         });
 

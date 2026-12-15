@@ -166,12 +166,18 @@ export const messageService = {
     uri: string,
     mediaType: 'photo' | 'video',
     isViewOnce: boolean = false,
-    options?: { mimeType?: string | null; fileName?: string | null }
+    options?: {
+      mimeType?: string | null;
+      fileName?: string | null;
+      caption?: string | null;
+      onProgress?: (pct: number) => void;
+    }
   ): Promise<ChatMessage> => {
     const formData = new FormData();
     formData.append('partnerId', partnerId);
     formData.append('mediaType', mediaType);
     if (isViewOnce) formData.append('isViewOnce', 'true');
+    if (options?.caption?.trim()) formData.append('caption', options.caption.trim());
 
     const { filename, mimeType } = deriveFilenameAndMime(
       uri,
@@ -186,6 +192,11 @@ export const messageService = {
 
     const response = await api.post('/messages/media', formData, {
       timeout: MEDIA_UPLOAD_TIMEOUT,
+      onUploadProgress: (progressEvent) => {
+        if (options?.onProgress && progressEvent.total) {
+          options.onProgress(Math.round((progressEvent.loaded / progressEvent.total) * 100));
+        }
+      },
     });
     return response.data.message;
   },

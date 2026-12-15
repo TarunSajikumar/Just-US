@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   StyleSheet,
@@ -13,7 +13,6 @@ import {
   TextInput,
   Share,
   Clipboard,
-  Dimensions,
   StatusBar,
   Vibration,
   Linking,
@@ -25,6 +24,8 @@ import { COLORS } from '../../theme/colors';
 import { ChatHeader } from '../../components/chat/ChatHeader';
 import { MessageBubble } from '../../components/chat/MessageBubble';
 import { ChatInput } from '../../components/chat/ChatInput';
+import { MediaComposerModal, ComposerMediaAsset } from '../../components/chat/MediaComposerModal';
+import { CollectionModal } from '../../components/chat/CollectionModal';
 import { CoupleMiniGamesModal } from '../../components/chat/CoupleMiniGamesModal';
 import { ChatProfileModal } from '../../components/chat/ChatProfileModal';
 import { ThumbKissModal } from '../../components/ThumbKissModal';
@@ -275,19 +276,37 @@ export default function ChatScreen({ navigation }: any) {
   const [savedMessages, setSavedMessages] = useState<ChatMessage[]>([]);
   const [isSavedMessagesVisible, setIsSavedMessagesVisible] = useState(false);
 
-  // Snapchat View-Once & Mini Games & Us Profile & Streak states
+  // Snapchat View-Once & Media Composer & Mini Games & Us Profile & Streak states
   const [isViewOnceMode, setIsViewOnceMode] = useState(false);
+  const [composerAssets, setComposerAssets] = useState<ComposerMediaAsset[]>([]);
   const [isMiniGamesVisible, setIsMiniGamesVisible] = useState(false);
   const [isProfileModalVisible, setIsProfileModalVisible] = useState(false);
   const [isThumbKissVisible, setIsThumbKissVisible] = useState(false);
   const [isStreakVisible, setIsStreakVisible] = useState(false);
   const [incomingGameMove, setIncomingGameMove] = useState<any>(null);
+  const [gameTurnBanner, setGameTurnBanner] = useState<string | null>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [newMessagesBelow, setNewMessagesBelow] = useState(0);
 
   const flatListRef = useRef<FlatList>(null);
-  const shouldScrollToEnd = useRef(true);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
+  const isNearBottomRef = useRef(true);
+  const hasScrolledInitiallyRef = useRef(false);
+  const isMiniGamesVisibleRef = useRef(false);
+  isMiniGamesVisibleRef.current = isMiniGamesVisible;
   const typingTimeoutRef = useRef<any>(null);
   const audioRef = useRef<any>(null);
   const isMounted = useRef(true);
+
+  const scrollToBottom = useCallback((animated = true) => {
+    requestAnimationFrame(() => {
+      flatListRef.current?.scrollToEnd({ animated });
+      isNearBottomRef.current = true;
+      setShowScrollToBottom(false);
+      setNewMessagesBelow(0);
+    });
+  }, []);
 
   // ─── Cleanup ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -342,19 +361,28 @@ export default function ChatScreen({ navigation }: any) {
     if (!partnerId || !isMounted.current) return;
     try {
       setHasError(false);
+      const currentList = messagesRef.current;
       const beforeTimestamp =
-        isLoadMore && messages.length > 0 ? messages[0].created_at : undefined;
+        isLoadMore && currentList.length > 0 ? currentList[0].created_at : undefined;
       const newMessages = await messageService.getHistory(partnerId, beforeTimestamp);
 
       if (isMounted.current) {
         if (isLoadMore) {
-          setMessages((prev) => [...newMessages, ...prev]);
+          setMessages((prev) => {
+            const seenIds = new Set(prev.map((m) => m.id));
+            const uniqueOlder = newMessages.filter((m) => !seenIds.has(m.id));
+            return [...uniqueOlder, ...prev];
+          });
           setHasMore(newMessages.length >= PAGE_SIZE);
         } else {
           setMessages(newMessages);
           setHasMore(newMessages.length >= PAGE_SIZE);
           loadPinnedMessages();
           loadSavedMessages();
+          if (!hasScrolledInitiallyRef.current) {
+            hasScrolledInitiallyRef.current = true;
+            setTimeout(() => scrollToBottom(false), 60);
+          }
         }
       }
     } catch (err) {
@@ -369,16 +397,15 @@ export default function ChatScreen({ navigation }: any) {
         setIsLoadingMore(false);
       }
     }
-  }, [partnerId, messages.length, loadPinnedMessages, loadSavedMessages]);
+  }, [partnerId, loadPinnedMessages, loadSavedMessages, scrollToBottom]);
 
   useEffect(() => {
+    hasScrolledInitiallyRef.current = false;
     loadHistory(false);
 
     if (partnerId) {
-      // Mark as read on open
       messageService.markAsRead(partnerId).catch(() => { });
 
-      // Fetch initial partner status
       api.get('/users/partner-status').then(res => {
         if (res.data && isMounted.current) {
           setIsPartnerOnline(res.data.isOnline);
@@ -388,17 +415,22 @@ export default function ChatScreen({ navigation }: any) {
 
       loadUnreadCount();
     }
-  }, [partnerId, loadHistory, loadUnreadCount]);
+  }, [partnerId]);
 
   const loadMore = useCallback(() => {
-    if (!isLoadingMore && hasMore && !isLoading && messages.length > 0 && isMounted.current) {
+    const currentList = messagesRef.current;
+    if (!isLoadingMore && hasMore && !isLoading && currentList.length > 0 && isMounted.current) {
       setIsLoadingMore(true);
-      const beforeTimestamp = messages[0].created_at;
+      const beforeTimestamp = currentList[0].created_at;
       messageService
         .getHistory(partnerId!, beforeTimestamp)
         .then((newMessages) => {
           if (isMounted.current) {
-            setMessages((prev) => [...newMessages, ...prev]);
+            setMessages((prev) => {
+              const seenIds = new Set(prev.map((m) => m.id));
+              const uniqueOlder = newMessages.filter((m) => !seenIds.has(m.id));
+              return [...uniqueOlder, ...prev];
+            });
             setHasMore(newMessages.length >= PAGE_SIZE);
           }
         })
@@ -409,7 +441,7 @@ export default function ChatScreen({ navigation }: any) {
           }
         });
     }
-  }, [isLoadingMore, hasMore, isLoading, messages, partnerId]);
+  }, [isLoadingMore, hasMore, isLoading, partnerId]);
 
   // ─── Socket Setup ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -427,15 +459,16 @@ export default function ChatScreen({ navigation }: any) {
       const handleConnect = () => {
         socketService.emitUserOnline(user.id || user._id);
         socketService.joinRoom(partnerId);
-        // Sync on reconnect
-        loadHistory(false).catch(() => { });
-        api.get('/users/partner-status').then(res => {
-          if (res.data && isMounted.current) {
-            setIsPartnerOnline(res.data.isOnline);
-            setPartnerLastSeen(res.data.lastSeen);
-          }
-        }).catch(() => { });
-        loadUnreadCount();
+        // Only sync on subsequent reconnects, not initial mount (already loaded above)
+        if (hasScrolledInitiallyRef.current) {
+          api.get('/users/partner-status').then(res => {
+            if (res.data && isMounted.current) {
+              setIsPartnerOnline(res.data.isOnline);
+              setPartnerLastSeen(res.data.lastSeen);
+            }
+          }).catch(() => { });
+          loadUnreadCount();
+        }
       };
       handleConnectFn = handleConnect;
 
@@ -448,24 +481,28 @@ export default function ChatScreen({ navigation }: any) {
       socketService.onMessage((incomingMessage: any) => {
         if (!incomingMessage || !isMounted.current) return;
 
+        const incomingId = incomingMessage.id || incomingMessage._id;
+        let wasAdded = false;
+
         setMessages((prev) => {
           const messagesArray = Array.isArray(prev) ? prev : [];
           const exists = messagesArray.some(
             (m) =>
-              (m.id && (m.id === incomingMessage.id || m.id === incomingMessage._id)) ||
+              (m.id && m.id === incomingId) ||
               (m.isTemp && m.message === incomingMessage.message && Math.abs(Date.now() - new Date(m.created_at).getTime()) < 5000)
           );
 
           if (exists) {
             return messagesArray.map(m =>
-              (m.id === (incomingMessage.id || incomingMessage._id))
+              (m.id === incomingId)
                 ? { ...m, ...incomingMessage, id: m.id }
                 : m
             );
           }
 
+          wasAdded = true;
           const msg: ChatMessage = {
-            id: incomingMessage.id || incomingMessage._id,
+            id: incomingId,
             sender_id: incomingMessage.senderId || incomingMessage.sender_id,
             message: incomingMessage.message,
             read: incomingMessage.read ?? false,
@@ -476,16 +513,22 @@ export default function ChatScreen({ navigation }: any) {
             reply_to: incomingMessage.reply_to,
             is_voice: incomingMessage.is_voice || false,
             voice_duration: incomingMessage.voice_duration || 0,
+            is_view_once: incomingMessage.is_view_once || false,
+            is_viewed: incomingMessage.is_viewed || false,
+            is_played: incomingMessage.is_played || false,
+            saved_in_chat: incomingMessage.saved_in_chat || false,
           };
           return [...messagesArray, msg];
         });
 
-        shouldScrollToEnd.current = true;
-        setTimeout(() => {
-          if (flatListRef.current && isMounted.current) {
-            flatListRef.current.scrollToEnd({ animated: true });
+        if (wasAdded) {
+          if (isNearBottomRef.current) {
+            scrollToBottom(true);
+          } else {
+            setNewMessagesBelow((c) => c + 1);
+            setShowScrollToBottom(true);
           }
-        }, 100);
+        }
 
         if (partnerId) {
           messageService.markAsRead(partnerId).catch(() => { });
@@ -632,11 +675,26 @@ export default function ChatScreen({ navigation }: any) {
         );
       });
 
-      // Live game moves
+      // Live game moves & turn notifications
       socketService.onGameMove((moveData) => {
         if (!isMounted.current) return;
         setIncomingGameMove(moveData);
-        setIsMiniGamesVisible(true);
+        if (!isMiniGamesVisibleRef.current) {
+          const pName = partner?.name || 'Partner';
+          const bannerLabel =
+            moveData.gameType === 'tictactoe'
+              ? moveData.gameState?.newWinner
+                ? `🏆 Tic-Tac-Toe finished! Tap to view`
+                : `🎮 ${pName} played in Tic-Tac-Toe — Your turn!`
+              : moveData.gameType === 'quiz_ask'
+                ? `❓ ${pName} asked you a Quiz question! Tap to answer`
+                : moveData.gameType === 'quiz_answer'
+                  ? `💡 ${pName} answered your Quiz question!`
+                  : moveData.gameType === 'truth_dare_ask'
+                    ? `🔥 ${pName} sent you a ${moveData.gameState?.promptType || 'Truth/Dare'}! Tap to reply`
+                    : `🎮 ${pName} invited you to play! Tap to join`;
+          setGameTurnBanner(bannerLabel);
+        }
       });
     };
 
@@ -644,23 +702,35 @@ export default function ChatScreen({ navigation }: any) {
 
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      if (socketInstance && handleConnectFn) {
-        socketInstance.off('connect', handleConnectFn);
+      if (socketInstance) {
+        if (handleConnectFn) socketInstance.off('connect', handleConnectFn);
+        socketInstance.off('message_edited');
+        socketInstance.off('user_status_change');
+        socketInstance.off('profile_updated');
+        socketInstance.off('message');
+        socketInstance.off('message_status');
+        socketInstance.off('messages_read');
+        socketInstance.off('message_viewed');
+        socketInstance.off('message_saved_in_chat');
+        socketInstance.off('voice_played');
+        socketInstance.off('game_move');
+        socketInstance.off('message_deleted');
+        socketInstance.off('message_reaction');
+        socketInstance.off('user_typing');
       }
     };
-  }, [partnerId, user?.id, user?._id, partner?.id, partner?._id, loadUnreadCount]);
+  }, [partnerId, user?.id, user?._id, partner?.id, partner?._id, partner?.name, loadUnreadCount, scrollToBottom]);
 
-  // ─── Send Message ──────────────────────────────────────────────────────────
+  // ─── Send Message (Non-blocking instant optimistic UI) ─────────────────────
   const handleSend = useCallback(
     async (text: string) => {
-      if (!partnerId || !text.trim() || isSending) return;
+      if (!partnerId || !text.trim()) return;
 
-      setIsSending(true);
       const trimmedText = text.trim();
-      const tempId = `temp_${Date.now()}`;
+      const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const userId = user?.id || user?._id || '';
+      const replyRef = replyToMessage;
 
-      // Optimistic message
       const optimistic: ChatMessage = {
         id: tempId,
         sender_id: userId,
@@ -668,44 +738,42 @@ export default function ChatScreen({ navigation }: any) {
         read: false,
         created_at: new Date().toISOString(),
         status: 'sent',
-        reply_to: replyToMessage?.message || null,
+        reply_to: replyRef?.message || null,
         isTemp: true,
       };
 
       setMessages((prev) => [...prev, optimistic]);
       setReplyToMessage(null);
-      shouldScrollToEnd.current = true;
-      flatListRef.current?.scrollToEnd({ animated: true });
+      scrollToBottom(true);
 
-      // Trigger Love Blast!
-      setShowLoveBlast(true);
-      setTimeout(() => setShowLoveBlast(false), 2000);
+      // Only show Love Blast overlay on heart/love messages so normal typing stays snappy
+      if (/[❤️💖💕💘😍]|love/i.test(trimmedText)) {
+        setShowLoveBlast(true);
+        setTimeout(() => {
+          if (isMounted.current) setShowLoveBlast(false);
+        }, 1400);
+      }
 
       try {
         const saved = await messageService.sendMessage(
           partnerId,
           trimmedText,
-          replyToMessage?.id
+          replyRef?.id
         );
         if (isMounted.current) {
           setMessages((prev) =>
             prev.map((msg) => (msg.id === tempId ? { ...saved, status: 'sent' } : msg))
           );
           socketService.sendMessage(partnerId, saved);
-          loadUnreadCount();
         }
       } catch (err) {
         if (isMounted.current) {
           setMessages((prev) => prev.filter((msg) => msg.id !== tempId));
           Toast.show({ type: 'error', text1: 'Failed to send message' });
         }
-      } finally {
-        if (isMounted.current) {
-          setIsSending(false);
-        }
       }
     },
-    [partnerId, user?.id, isSending, replyToMessage, loadUnreadCount]
+    [partnerId, user?.id, user?._id, replyToMessage, scrollToBottom]
   );
 
   // ─── Send Voice Message ───────────────────────────────────────────────────
@@ -732,8 +800,7 @@ export default function ChatScreen({ navigation }: any) {
       };
 
       setMessages((prev) => [...prev, optimistic]);
-      shouldScrollToEnd.current = true;
-      flatListRef.current?.scrollToEnd({ animated: true });
+      scrollToBottom(true);
 
       try {
         // Upload voice
@@ -802,6 +869,83 @@ export default function ChatScreen({ navigation }: any) {
   }, [partnerId]);
 
   // ─── Send Media / Document ─────────────────────────────────────────────────
+  const sendPreparedAssets = useCallback(
+    async (assetsToSend: ComposerMediaAsset[], captionText: string, viewOnceFlag: boolean) => {
+      if (!partnerId || assetsToSend.length === 0) return;
+      setComposerAssets([]);
+      setIsSendingMedia(true);
+
+      const userId = user?.id || user?._id || '';
+      const trimmedCaption = captionText.trim();
+      let activeTempId: string | null = null;
+
+      try {
+        for (let i = 0; i < assetsToSend.length; i++) {
+          const item = assetsToSend[i];
+          const tempId = `temp_media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          activeTempId = tempId;
+          // Attach caption to the last item in a batch (WhatsApp style) or single item
+          const itemCaption = i === assetsToSend.length - 1 ? trimmedCaption : '';
+
+          const optimisticMsg: ChatMessage = {
+            id: tempId,
+            sender_id: userId,
+            message:
+              itemCaption ||
+              (item.mediaType === 'video' ? '🎥 Sent a video' : '📷 Sent a photo'),
+            read: false,
+            created_at: new Date().toISOString(),
+            status: 'sent',
+            media_url: item.uri,
+            media_type: item.mediaType,
+            is_view_once: viewOnceFlag,
+            isTemp: true,
+          };
+
+          setMessages((prev) => [...prev, optimisticMsg]);
+          setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+
+          const mediaMessage = await messageService.sendMedia(
+            partnerId,
+            item.uri,
+            item.mediaType,
+            viewOnceFlag,
+            {
+              mimeType: item.mimeType,
+              fileName: item.fileName,
+              caption: itemCaption || undefined,
+            },
+          );
+          activeTempId = null;
+
+          if (isMounted.current) {
+            setMessages((prev) =>
+              prev.map((msg) => (msg.id === tempId ? { ...mediaMessage, status: 'sent' } : msg))
+            );
+            socketService.sendMedia(partnerId, mediaMessage);
+          }
+        }
+        if (isViewOnceMode) setIsViewOnceMode(false);
+        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+      } catch (error: any) {
+        console.error('Failed to send media:', error);
+        if (isMounted.current && activeTempId) {
+          setMessages((prev) => prev.filter((msg) => msg.id !== activeTempId));
+        }
+        Toast.show({
+          type: 'error',
+          text1: 'Failed to send media',
+          text2: error?.response?.data?.message || error?.message,
+        });
+      } finally {
+        if (isMounted.current) {
+          setIsSendingMedia(false);
+        }
+      }
+    },
+    [partnerId, isViewOnceMode, user?.id, user?._id]
+  );
+
   const handleSendMedia = useCallback(async () => {
     try {
       const { status: existingStatus } = await ImagePicker.getMediaLibraryPermissionsAsync();
@@ -824,83 +968,30 @@ export default function ChatScreen({ navigation }: any) {
         return;
       }
 
-      // Permission is granted! Open device gallery for both photos & videos
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         allowsEditing: false,
-        quality: 0.8,
+        quality: 0.85,
         allowsMultipleSelection: Platform.OS !== 'web',
         selectionLimit: MAX_SELECTION,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0 && partnerId) {
-        setIsSendingMedia(true);
-        const userId = user?.id || user?._id || '';
-        let activeTempId: string | null = null;
-        try {
-          for (const asset of result.assets) {
-            const mediaType: 'photo' | 'video' = asset.type === 'video' ? 'video' : 'photo';
-            const tempId = `temp_media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-            activeTempId = tempId;
-
-            const optimisticMsg: ChatMessage = {
-              id: tempId,
-              sender_id: userId,
-              message: mediaType === 'video' ? '🎥 Sent a video' : '📷 Sent a photo',
-              read: false,
-              created_at: new Date().toISOString(),
-              status: 'sent',
-              media_url: asset.uri,
-              media_type: mediaType,
-              is_view_once: isViewOnceMode,
-              isTemp: true,
-            };
-
-            setMessages((prev) => [...prev, optimisticMsg]);
-            setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-
-            const mediaMessage = await messageService.sendMedia(
-              partnerId,
-              asset.uri,
-              mediaType,
-              isViewOnceMode,
-              {
-                mimeType: asset.mimeType,
-                fileName: asset.fileName,
-              },
-            );
-            activeTempId = null;
-            if (isMounted.current) {
-              setMessages((prev) =>
-                prev.map((msg) => (msg.id === tempId ? { ...mediaMessage, status: 'sent' } : msg))
-              );
-              socketService.sendMedia(partnerId, mediaMessage);
-            }
-          }
-          if (isViewOnceMode) setIsViewOnceMode(false);
-          setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-        } catch (error: any) {
-          console.error('Failed to send media:', error);
-          if (isMounted.current && activeTempId) {
-            setMessages((prev) => prev.filter((msg) => msg.id !== activeTempId));
-          }
-          Toast.show({
-            type: 'error',
-            text1: 'Failed to send media',
-            text2: error?.response?.data?.message || error?.message,
-          });
-        } finally {
-          if (isMounted.current) {
-            setIsSendingMedia(false);
-          }
-        }
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const prepared: ComposerMediaAsset[] = result.assets.map((asset, index) => ({
+          id: `${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
+          uri: asset.uri,
+          mediaType: asset.type === 'video' ? 'video' : 'photo',
+          mimeType: asset.mimeType,
+          fileName: asset.fileName,
+        }));
+        setComposerAssets(prepared);
       }
     } catch (error) {
       console.error('Gallery picker error:', error);
     }
-  }, [partnerId, isViewOnceMode, user?.id, user?._id]);
+  }, []);
 
-  const captureCameraPhoto = async () => {
+  const captureCameraPhoto = useCallback(async () => {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
       Toast.show({ type: 'error', text1: 'Camera permission required' });
@@ -910,107 +1001,22 @@ export default function ChatScreen({ navigation }: any) {
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images', 'videos'],
       allowsEditing: false,
-      quality: 0.8,
+      quality: 0.85,
     });
 
-    if (!result.canceled && result.assets && result.assets[0] && partnerId) {
+    if (!result.canceled && result.assets && result.assets[0]) {
       const asset = result.assets[0];
-      const mediaType: 'photo' | 'video' = asset.type === 'video' ? 'video' : 'photo';
-      const userId = user?.id || user?._id || '';
-      const tempId = `temp_cam_${Date.now()}`;
-
-      const optimisticMsg: ChatMessage = {
-        id: tempId,
-        sender_id: userId,
-        message: mediaType === 'video' ? '🎥 Sent a video' : '📷 Sent a photo',
-        read: false,
-        created_at: new Date().toISOString(),
-        status: 'sent',
-        media_url: asset.uri,
-        media_type: mediaType,
-        is_view_once: isViewOnceMode,
-        isTemp: true,
-      };
-
-      setMessages((prev) => [...prev, optimisticMsg]);
-      setIsSendingMedia(true);
-      try {
-        const mediaMessage = await messageService.sendMedia(
-          partnerId,
-          asset.uri,
-          mediaType,
-          isViewOnceMode,
-          {
-            mimeType: asset.mimeType,
-            fileName: asset.fileName,
-          },
-        );
-        if (isMounted.current) {
-          setMessages((prev) =>
-            prev.map((msg) => (msg.id === tempId ? { ...mediaMessage, status: 'sent' } : msg))
-          );
-          socketService.sendMedia(partnerId, mediaMessage);
-          if (isViewOnceMode) setIsViewOnceMode(false);
-        }
-        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-      } catch (error: any) {
-        if (isMounted.current) {
-          setMessages((prev) => prev.filter((msg) => msg.id !== tempId));
-        }
-        Toast.show({
-          type: 'error',
-          text1: mediaType === 'video' ? 'Failed to send video' : 'Failed to send photo',
-          text2: error?.response?.data?.message || error?.message,
-        });
-      } finally {
-        if (isMounted.current) {
-          setIsSendingMedia(false);
-        }
-      }
+      setComposerAssets([
+        {
+          id: `${Date.now()}_cam`,
+          uri: asset.uri,
+          mediaType: asset.type === 'video' ? 'video' : 'photo',
+          mimeType: asset.mimeType,
+          fileName: asset.fileName,
+        },
+      ]);
     }
-  };
-
-  const pickMedia = async (type: 'photo' | 'video') => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Toast.show({ type: 'error', text1: 'Permission required to access media' });
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: type === 'photo' ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.Videos,
-      allowsEditing: type === 'photo',
-      quality: 0.8,
-      allowsMultipleSelection: true,
-      selectionLimit: MAX_SELECTION,
-    });
-
-    if (!result.canceled && result.assets && result.assets.length > 0 && partnerId) {
-      setIsSendingMedia(true);
-      try {
-        for (const asset of result.assets) {
-          const mediaMessage = await messageService.sendMedia(
-            partnerId,
-            asset.uri,
-            type,
-            isViewOnceMode
-          );
-          if (isMounted.current) {
-            setMessages((prev) => [...prev, mediaMessage]);
-            socketService.sendMedia(partnerId, mediaMessage);
-          }
-        }
-        if (isViewOnceMode) setIsViewOnceMode(false);
-        setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-      } catch (error) {
-        Toast.show({ type: 'error', text1: 'Failed to send media' });
-      } finally {
-        if (isMounted.current) {
-          setIsSendingMedia(false);
-        }
-      }
-    }
-  };
+  }, []);
 
   const pickDocument = async () => {
     try {
@@ -1090,8 +1096,10 @@ export default function ChatScreen({ navigation }: any) {
     try {
       await api.post(`/messages/pin/${message.id}`);
       if (isMounted.current) {
-        setPinnedMessages(prev => [message, ...prev]);
-        Toast.show({ type: 'success', text1: 'Message pinned' });
+        setPinnedMessages((prev) =>
+          prev.some((m) => m.id === message.id) ? prev : [message, ...prev],
+        );
+        Toast.show({ type: 'success', text1: 'Pinned' });
       }
     } catch (err) {
       Toast.show({ type: 'error', text1: 'Failed to pin message' });
@@ -1115,8 +1123,10 @@ export default function ChatScreen({ navigation }: any) {
     try {
       await api.post(`/messages/save/${message.id}`);
       if (isMounted.current) {
-        setSavedMessages(prev => [message, ...prev]);
-        Toast.show({ type: 'success', text1: 'Message saved' });
+        setSavedMessages((prev) =>
+          prev.some((m) => m.id === message.id) ? prev : [message, ...prev],
+        );
+        Toast.show({ type: 'success', text1: 'Saved' });
       }
     } catch (err) {
       Toast.show({ type: 'error', text1: 'Failed to save message' });
@@ -1179,10 +1189,36 @@ export default function ChatScreen({ navigation }: any) {
 
   const handleShareMessage = useCallback(async (message: ChatMessage) => {
     try {
-      await Share.share({
-        message: message.message || 'Check out this message',
-        title: 'Shared Message',
-      });
+      const resolvedUrl = resolveMediaUrl(message.media_url);
+      const shareText = resolvedUrl
+        ? (message.message && !['📷 Sent a photo', '🎥 Sent a video', '🎤 Voice message', '📄 Sent a document'].includes(message.message)
+            ? `${message.message}\n${resolvedUrl}`
+            : resolvedUrl)
+        : (message.message || 'Shared from JustUs');
+
+      if (Platform.OS === 'web') {
+        const nav: any = typeof navigator !== 'undefined' ? navigator : null;
+        if (nav?.share) {
+          await nav.share({
+            title: 'Shared from JustUs',
+            text: message.message || 'Shared from JustUs',
+            url: resolvedUrl,
+          });
+          return;
+        }
+        if (nav?.clipboard?.writeText) {
+          await nav.clipboard.writeText(shareText);
+        } else {
+          Clipboard.setString(shareText);
+        }
+        Toast.show({ type: 'success', text1: resolvedUrl ? 'Media link copied' : 'Message copied' });
+      } else {
+        await Share.share({
+          url: resolvedUrl,
+          message: shareText,
+          title: 'Shared Message',
+        });
+      }
     } catch (err) {
       console.error('Failed to share message:', err);
     }
@@ -1341,12 +1377,20 @@ export default function ChatScreen({ navigation }: any) {
   }, [messages]);
 
   // ─── Render ────────────────────────────────────────────────────────────────
+  const pinnedIds = useMemo(() => new Set(pinnedMessages.map((m) => m.id)), [pinnedMessages]);
+  const savedIds = useMemo(() => new Set(savedMessages.map((m) => m.id)), [savedMessages]);
+  const selectedIds = useMemo(() => new Set(selectedMessages), [selectedMessages]);
+  const currentUid = user?.id || user?._id || '';
+
   const renderItem = useCallback(
     ({ item, index }: { item: ChatMessage; index: number }) => {
+      const list = messagesRef.current;
+      const prevItem = index > 0 ? list[index - 1] : null;
       const showDateHeader =
         index === 0 ||
-        new Date(messages[index - 1].created_at).toDateString() !==
-        new Date(item.created_at).toDateString();
+        !prevItem ||
+        new Date(prevItem.created_at).toDateString() !==
+          new Date(item.created_at).toDateString();
 
       const itemDateObj = new Date(item.created_at);
       const isInvalidDate = isNaN(itemDateObj.getTime());
@@ -1354,10 +1398,10 @@ export default function ChatScreen({ navigation }: any) {
       const dateStr = isInvalidDate
         ? 'Unknown Date'
         : itemDateObj.toLocaleDateString(undefined, {
-          weekday: 'long',
-          month: 'long',
-          day: 'numeric',
-        });
+            weekday: 'long',
+            month: 'long',
+            day: 'numeric',
+          });
 
       const today = new Date().toDateString();
       const yesterday = new Date(Date.now() - 86400000).toDateString();
@@ -1370,12 +1414,8 @@ export default function ChatScreen({ navigation }: any) {
             ? 'Yesterday'
             : dateStr;
 
-      const isSelected = selectedMessages.includes(item.id);
-      const isPinned = pinnedMessages.some(msg => msg.id === item.id);
-      const isSaved = savedMessages.some(msg => msg.id === item.id);
-
       return (
-        <View key={item.id}>
+        <View>
           {showDateHeader && (
             <View style={styles.dateHeader}>
               <View style={styles.dateLine} />
@@ -1386,7 +1426,8 @@ export default function ChatScreen({ navigation }: any) {
           <MessageBubble
             id={item.id}
             text={item.message}
-            isMe={item.sender_id === (user?.id || user?._id)}
+            isMe={item.sender_id === currentUid}
+            senderName={partner?.name || 'Partner'}
             timestamp={item.created_at}
             seen={item.read}
             status={item.status}
@@ -1397,8 +1438,9 @@ export default function ChatScreen({ navigation }: any) {
             isVoice={item.is_voice}
             voiceDuration={item.voice_duration}
             isPlaying={isPlayingVoice === item.id}
-            isPinned={isPinned}
-            isSaved={isSaved}
+            isTemp={Boolean(item.isTemp)}
+            isPinned={pinnedIds.has(item.id)}
+            isSaved={savedIds.has(item.id)}
             isViewOnce={item.is_view_once}
             isViewed={item.is_viewed}
             isPlayed={item.is_played}
@@ -1409,7 +1451,7 @@ export default function ChatScreen({ navigation }: any) {
               if (item.media_url) {
                 playVoiceMessage(item.id, item.media_url);
               }
-              if (!item.is_played && item.sender_id !== (user?.id || user?._id)) {
+              if (!item.is_played && item.sender_id !== currentUid) {
                 handleVoicePlayed(item.id);
               }
             }}
@@ -1424,8 +1466,8 @@ export default function ChatScreen({ navigation }: any) {
             onCopy={() => handleCopyMessage(item)}
             onForward={() => handleForwardMessage(item)}
             onEdit={() => handleEditMessage(item)}
-            isNew={item.isTemp || (index === messages.length - 1 && Date.now() - new Date(item.created_at).getTime() < 10000)}
-            isSelected={isSelected}
+            isNew={Boolean(item.isTemp)}
+            isSelected={selectedIds.has(item.id)}
             onSelect={() => toggleMessageSelection(item.id)}
             isSelectionMode={isSelectionMode}
             isEdited={item.is_edited}
@@ -1433,11 +1475,30 @@ export default function ChatScreen({ navigation }: any) {
         </View>
       );
     },
-    [user?.id, user?._id, messages, handleDeleteMessage, handleReactToMessage,
-      pinnedMessages, savedMessages, isPlayingVoice, playVoiceMessage,
-      handlePinMessage, handleUnpinMessage, handleSaveMessage, handleUnsaveMessage,
-      handleShareMessage, handleCopyMessage, handleForwardMessage, handleEditMessage,
-      selectedMessages, toggleMessageSelection, isSelectionMode, handleViewOnceOpened, handleSaveInChat, handleVoicePlayed]
+    [
+      currentUid,
+      partner?.name,
+      pinnedIds,
+      savedIds,
+      selectedIds,
+      isPlayingVoice,
+      isSelectionMode,
+      playVoiceMessage,
+      handleDeleteMessage,
+      handleReactToMessage,
+      handlePinMessage,
+      handleUnpinMessage,
+      handleSaveMessage,
+      handleUnsaveMessage,
+      handleShareMessage,
+      handleCopyMessage,
+      handleForwardMessage,
+      handleEditMessage,
+      toggleMessageSelection,
+      handleViewOnceOpened,
+      handleSaveInChat,
+      handleVoicePlayed,
+    ]
   );
 
   if (!partnerId) {
@@ -1471,8 +1532,14 @@ export default function ChatScreen({ navigation }: any) {
         unreadCount={unreadCount}
         onMute={toggleMute}
         isMuted={isMuted}
-        onPinMessages={() => setIsPinModalVisible(true)}
-        onSavedMessages={() => setIsSavedMessagesVisible(true)}
+        onPinMessages={() => {
+          loadPinnedMessages();
+          setIsPinModalVisible(true);
+        }}
+        onSavedMessages={() => {
+          loadSavedMessages();
+          setIsSavedMessagesVisible(true);
+        }}
         onSelectMessages={toggleSelectionMode}
         isSelectionMode={isSelectionMode}
         selectedCount={selectedMessages.length}
@@ -1495,10 +1562,30 @@ export default function ChatScreen({ navigation }: any) {
         </Animated.View>
       )}
 
+      {gameTurnBanner && (
+        <TouchableOpacity
+          style={styles.gameTurnBanner}
+          onPress={() => {
+            setGameTurnBanner(null);
+            setIsMiniGamesVisible(true);
+          }}
+        >
+          <Text style={styles.gameTurnBannerText} numberOfLines={1}>
+            {gameTurnBanner}
+          </Text>
+          <TouchableOpacity onPress={() => setGameTurnBanner(null)} style={{ paddingLeft: 8 }}>
+            <FontAwesome name="times" size={14} color="#fff" />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      )}
+
       {pinnedMessages.length > 0 && (
         <TouchableOpacity
           style={styles.pinnedBanner}
-          onPress={() => setIsPinModalVisible(true)}
+          onPress={() => {
+            loadPinnedMessages();
+            setIsPinModalVisible(true);
+          }}
         >
           <FontAwesome name="thumb-tack" size={14} color={COLORS.primary} />
           <Text style={styles.pinnedBannerText}>
@@ -1527,60 +1614,93 @@ export default function ChatScreen({ navigation }: any) {
           <ActivityIndicator size="large" color={COLORS.primary} />
         </View>
       ) : (
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          keyExtractor={(item) => item.id || `msg_${Date.now()}_${Math.random()}`}
-          renderItem={renderItem}
-          contentContainerStyle={styles.listContent}
-          onEndReached={loadMore}
-          onEndReachedThreshold={0.3}
-          onScrollBeginDrag={() => { shouldScrollToEnd.current = false; }}
-          onContentSizeChange={() => {
-            if (shouldScrollToEnd.current && flatListRef.current) {
-              flatListRef.current.scrollToEnd({ animated: true });
-            }
-          }}
-          onScrollToIndexFailed={(info) => {
-            flatListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
-          }}
-          maintainVisibleContentPosition={{
-            minIndexForVisible: 0,
-          }}
-          removeClippedSubviews={false}
-          initialNumToRender={15}
-          maxToRenderPerBatch={10}
-          windowSize={5}
-          extraData={[selectedMessages, isSelectionMode, isPlayingVoice, pinnedMessages, savedMessages]}
-          ListHeaderComponent={
-            isLoadingMore ? (
-              <View style={styles.loadingMore}>
-                <ActivityIndicator size="small" color={COLORS.subtext} />
-              </View>
-            ) : null
-          }
-          ListEmptyComponent={
-            hasError ? (
-              <View style={styles.centered}>
-                <Feather name="alert-triangle" size={48} color="#ff4444" />
-                <Text style={[styles.emptyTitle, { color: '#ff4444' }]}>Failed to load messages</Text>
-                <Text style={styles.emptyText}>Please check your connection and try again.</Text>
-                <TouchableOpacity
-                  style={styles.retryButton}
-                  onPress={() => loadHistory(false)}
-                >
-                  <Text style={styles.retryButtonText}>Retry</Text>
+        <View style={{ flex: 1, position: 'relative' }}>
+          <FlatList
+            ref={flatListRef}
+            data={messages}
+            keyExtractor={(item) => item.id || `msg_${Date.now()}_${Math.random()}`}
+            renderItem={renderItem}
+            contentContainerStyle={styles.listContent}
+            scrollEventThrottle={64}
+            onScroll={(e) => {
+              const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+              const distFromBottom =
+                contentSize.height - (contentOffset.y + layoutMeasurement.height);
+              const nearBottom = distFromBottom < 140;
+              isNearBottomRef.current = nearBottom;
+
+              if (nearBottom) {
+                if (showScrollToBottom) setShowScrollToBottom(false);
+                if (newMessagesBelow > 0) setNewMessagesBelow(0);
+              } else if (distFromBottom > 260 && !showScrollToBottom) {
+                setShowScrollToBottom(true);
+              }
+
+              // Load older messages ONLY when scrolling near the TOP
+              if (contentOffset.y < 80 && hasMore && !isLoadingMore && messages.length > 0) {
+                loadMore();
+              }
+            }}
+            onScrollToIndexFailed={(info) => {
+              flatListRef.current?.scrollToOffset({
+                offset: info.averageItemLength * info.index,
+                animated: true,
+              });
+            }}
+            removeClippedSubviews={Platform.OS !== 'web'}
+            initialNumToRender={18}
+            maxToRenderPerBatch={12}
+            windowSize={7}
+            extraData={[selectedMessages, isSelectionMode, isPlayingVoice, pinnedMessages, savedMessages]}
+            ListHeaderComponent={
+              isLoadingMore ? (
+                <View style={styles.loadingMore}>
+                  <ActivityIndicator size="small" color={COLORS.subtext} />
+                </View>
+              ) : hasMore && messages.length >= PAGE_SIZE ? (
+                <TouchableOpacity style={styles.loadOlderBtn} onPress={loadMore}>
+                  <Text style={styles.loadOlderText}>Load older messages</Text>
                 </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.centered}>
-                <FontAwesome name="comments-o" size={48} color={COLORS.border} />
-                <Text style={styles.emptyTitle}>No messages yet</Text>
-                <Text style={styles.emptyText}>Send a message to start the conversation 👋</Text>
-              </View>
-            )
-          }
-        />
+              ) : null
+            }
+            ListEmptyComponent={
+              hasError ? (
+                <View style={styles.centered}>
+                  <Feather name="alert-triangle" size={48} color="#ff4444" />
+                  <Text style={[styles.emptyTitle, { color: '#ff4444' }]}>Failed to load messages</Text>
+                  <Text style={styles.emptyText}>Please check your connection and try again.</Text>
+                  <TouchableOpacity
+                    style={styles.retryButton}
+                    onPress={() => loadHistory(false)}
+                  >
+                    <Text style={styles.retryButtonText}>Retry</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.centered}>
+                  <FontAwesome name="comments-o" size={48} color={COLORS.border} />
+                  <Text style={styles.emptyTitle}>No messages yet</Text>
+                  <Text style={styles.emptyText}>Send a message to start the conversation 👋</Text>
+                </View>
+              )
+            }
+          />
+
+          {showScrollToBottom && (
+            <TouchableOpacity
+              style={styles.scrollBottomBtn}
+              onPress={() => scrollToBottom(true)}
+              activeOpacity={0.85}
+            >
+              <FontAwesome name="chevron-down" size={14} color="#fff" />
+              {newMessagesBelow > 0 && (
+                <View style={styles.scrollBottomBadge}>
+                  <Text style={styles.scrollBottomBadgeText}>{newMessagesBelow}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          )}
+        </View>
       )}
 
       <KeyboardAvoidingView
@@ -1605,6 +1725,7 @@ export default function ChatScreen({ navigation }: any) {
           onSendMessage={handleSend}
           onSendMedia={handleSendMedia}
           onCameraPress={captureCameraPhoto}
+          onSendDocument={pickDocument}
           onTyping={handleTyping}
           partnerId={partnerId}
           isSendingMedia={isSendingMedia}
@@ -1671,97 +1792,35 @@ export default function ChatScreen({ navigation }: any) {
         </View>
       </Modal>
 
-      {/* ─── Pinned Messages Modal ───────────────────────────────── */}
-      <Modal
+      {/* ─── Pinned Messages Collection Modal ────────────────────── */}
+      <CollectionModal
         visible={isPinModalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setIsPinModalVisible(false)}
-      >
-        <View style={styles.modalContainer}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Pinned Messages 📌</Text>
-              <TouchableOpacity onPress={() => setIsPinModalVisible(false)}>
-                <FontAwesome name="close" size={20} color="#fff" />
-              </TouchableOpacity>
-            </View>
-            {pinnedMessages.length === 0 ? (
-              <View style={styles.modalEmpty}>
-                <FontAwesome name="thumb-tack" size={40} color="#555" />
-                <Text style={styles.modalEmptyText}>No pinned messages yet</Text>
-              </View>
-            ) : (
-              <FlatList
-                data={pinnedMessages}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => (
-                  <View style={styles.modalItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.modalItemSender}>{item.sender_id === (user?.id || user?._id) ? 'Me' : (partner?.name || 'Partner')}</Text>
-                      <Text style={styles.modalItemText} numberOfLines={2}>{item.message}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 10 }}>
-                      <TouchableOpacity style={styles.modalActionBtn} onPress={() => jumpToMessage(item.id)}>
-                        <Text style={styles.modalActionBtnText}>Go</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={styles.modalActionBtn} onPress={() => handleUnpinMessage(item.id)}>
-                        <Text style={[styles.modalActionBtnText, { color: '#ff4444' }]}>Unpin</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
-              />
-            )}
-          </View>
-        </View>
-      </Modal>
+        mode="pinned"
+        items={pinnedMessages}
+        currentUserId={user?.id || user?._id || ''}
+        partnerName={partner?.name || 'Partner'}
+        playingMessageId={isPlayingVoice}
+        onClose={() => setIsPinModalVisible(false)}
+        onJumpToMessage={jumpToMessage}
+        onRemoveItem={handleUnpinMessage}
+        onPlayVoice={playVoiceMessage}
+        onReplyMessage={(msg) => setReplyToMessage(msg)}
+      />
 
-      {/* ─── Saved Messages Modal ────────────────────────────────── */}
-      <Modal
+      {/* ─── Saved Messages Collection Modal ─────────────────────── */}
+      <CollectionModal
         visible={isSavedMessagesVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setIsSavedMessagesVisible(false)}
-      >
-        <View style={styles.modalContainer}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Saved Messages 💾</Text>
-              <TouchableOpacity onPress={() => setIsSavedMessagesVisible(false)}>
-                <FontAwesome name="close" size={20} color="#fff" />
-              </TouchableOpacity>
-            </View>
-            {savedMessages.length === 0 ? (
-              <View style={styles.modalEmpty}>
-                <FontAwesome name="bookmark" size={40} color="#555" />
-                <Text style={styles.modalEmptyText}>No saved messages yet</Text>
-              </View>
-            ) : (
-              <FlatList
-                data={savedMessages}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => (
-                  <View style={styles.modalItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.modalItemSender}>{item.sender_id === (user?.id || user?._id) ? 'Me' : (partner?.name || 'Partner')}</Text>
-                      <Text style={styles.modalItemText} numberOfLines={2}>{item.message}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 10 }}>
-                      <TouchableOpacity style={styles.modalActionBtn} onPress={() => jumpToMessage(item.id)}>
-                        <Text style={styles.modalActionBtnText}>Go</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={styles.modalActionBtn} onPress={() => handleUnsaveMessage(item.id)}>
-                        <Text style={[styles.modalActionBtnText, { color: '#ff4444' }]}>Unsave</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
-              />
-            )}
-          </View>
-        </View>
-      </Modal>
+        mode="saved"
+        items={savedMessages}
+        currentUserId={user?.id || user?._id || ''}
+        partnerName={partner?.name || 'Partner'}
+        playingMessageId={isPlayingVoice}
+        onClose={() => setIsSavedMessagesVisible(false)}
+        onJumpToMessage={jumpToMessage}
+        onRemoveItem={handleUnsaveMessage}
+        onPlayVoice={playVoiceMessage}
+        onReplyMessage={(msg) => setReplyToMessage(msg)}
+      />
 
       {/* ─── Edit Message Modal ──────────────────────────────────── */}
       <Modal
@@ -1808,11 +1867,29 @@ export default function ChatScreen({ navigation }: any) {
         </View>
       )}
 
+      {/* ─── WhatsApp / Snapchat Media Preview & Caption Composer ── */}
+      <MediaComposerModal
+        visible={composerAssets.length > 0}
+        assets={composerAssets}
+        initialViewOnce={isViewOnceMode}
+        isSending={isSendingMedia}
+        onCancel={() => setComposerAssets([])}
+        onRemoveAsset={(id) =>
+          setComposerAssets((prev) => prev.filter((item) => item.id !== id))
+        }
+        onSend={(caption, viewOnce) =>
+          sendPreparedAssets(composerAssets, caption, viewOnce)
+        }
+      />
+
       {/* ─── Couple Mini Games Modal ───────────────────────────── */}
       <CoupleMiniGamesModal
         visible={isMiniGamesVisible}
         onClose={() => setIsMiniGamesVisible(false)}
         partnerName={partner?.name || 'Partner'}
+        partnerId={partnerId}
+        currentUserId={user?.id || user?._id || ''}
+        currentUserName={user?.name || 'Me'}
         onSendGameMessage={(msg) => handleSend(msg)}
         socketGameMove={(gameType, gameState) => partnerId && socketService.sendGameMove(partnerId, gameType, gameState)}
         incomingGameMove={incomingGameMove}
@@ -2008,6 +2085,70 @@ const styles = StyleSheet.create({
     marginRight: 5,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  gameTurnBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255, 45, 85, 0.22)',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FF2D55',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+  },
+  gameTurnBannerText: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  loadOlderBtn: {
+    alignSelf: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+    marginBottom: 12,
+  },
+  loadOlderText: {
+    color: '#ccc',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  scrollBottomBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#1E1E28',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 45, 85, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.45,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  scrollBottomBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#FF2D55',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  scrollBottomBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '800',
   },
   // Search Overlay
   searchOverlay: {

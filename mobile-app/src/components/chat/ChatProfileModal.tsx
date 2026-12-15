@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 import { COLORS } from '../../theme/colors';
-import { ChatMessage } from '../../services/messageService';
+import { ChatMessage, resolveMediaUrl } from '../../services/messageService';
+import { MediaViewerModal } from './MediaViewerModal';
 
 interface ChatProfileModalProps {
   visible: boolean;
@@ -35,10 +36,13 @@ export const ChatProfileModal: React.FC<ChatProfileModalProps> = ({
   onOpenMiniGames,
 }) => {
   const [tab, setTab] = useState<'media' | 'saved' | 'pinned'>('media');
+  const [viewerItem, setViewerItem] = useState<ChatMessage | null>(null);
 
-  const mediaMessages = messages.filter(m => m.media_url && (m.media_type === 'photo' || m.media_type === 'video'));
-  const savedMessages = messages.filter(m => m.is_saved || m.saved_in_chat);
-  const pinnedMessages = messages.filter(m => m.is_pinned);
+  const mediaMessages = messages.filter(
+    (m) => m.media_url && (m.media_type === 'photo' || m.media_type === 'video') && (!m.is_view_once || m.saved_in_chat)
+  );
+  const savedMessages = messages.filter((m) => m.is_saved || m.saved_in_chat);
+  const pinnedMessages = messages.filter((m) => m.is_pinned);
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -119,11 +123,26 @@ export const ChatProfileModal: React.FC<ChatProfileModalProps> = ({
                 {mediaMessages.length === 0 ? (
                   <Text style={styles.emptyText}>No photos or videos shared yet.</Text>
                 ) : (
-                  mediaMessages.map(m => (
-                    <View key={m.id} style={styles.gridItem}>
-                      <Image source={{ uri: m.media_url }} style={styles.gridImage} resizeMode="cover" />
-                    </View>
-                  ))
+                  mediaMessages.map((m) => {
+                    const resolvedUrl = resolveMediaUrl(m.media_url);
+                    return (
+                      <TouchableOpacity
+                        key={m.id}
+                        style={styles.gridItem}
+                        onPress={() => setViewerItem(m)}
+                        activeOpacity={0.8}
+                      >
+                        {m.media_type === 'video' ? (
+                          <View style={styles.videoGridBox}>
+                            <FontAwesome name="play-circle" size={28} color="#fff" />
+                            <Text style={styles.videoGridTag}>VIDEO</Text>
+                          </View>
+                        ) : (
+                          <Image source={{ uri: resolvedUrl }} style={styles.gridImage} resizeMode="cover" />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })
                 )}
               </View>
             )}
@@ -164,6 +183,17 @@ export const ChatProfileModal: React.FC<ChatProfileModalProps> = ({
           </ScrollView>
         </View>
       </SafeAreaView>
+
+      {viewerItem && (
+        <MediaViewerModal
+          visible={Boolean(viewerItem)}
+          onClose={() => setViewerItem(null)}
+          mediaUrl={resolveMediaUrl(viewerItem.media_url)}
+          mediaType={viewerItem.media_type === 'video' ? 'video' : 'photo'}
+          senderName={partnerName}
+          caption={viewerItem.message}
+        />
+      )}
     </Modal>
   );
 };
@@ -301,6 +331,21 @@ const styles = StyleSheet.create({
   gridImage: {
     width: '100%',
     height: '100%',
+  },
+  videoGridBox: {
+    flex: 1,
+    backgroundColor: '#14141D',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2A2A36',
+    borderRadius: 8,
+    gap: 4,
+  },
+  videoGridTag: {
+    color: '#ccc',
+    fontSize: 9,
+    fontWeight: '700',
   },
   listContainer: {
     gap: 10,

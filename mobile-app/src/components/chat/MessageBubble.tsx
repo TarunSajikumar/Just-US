@@ -1,15 +1,26 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, Modal, Linking } from 'react-native';
+import React, { useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Image,
+  Modal,
+  Linking,
+  Platform,
+  ActivityIndicator,
+} from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
-import { Video, ResizeMode } from 'expo-av';
 import { COLORS } from '../../theme/colors';
 import { resolveMediaUrl } from '../../services/messageService';
-import Animated, { FadeInUp, FadeInRight, FadeInLeft, Layout } from 'react-native-reanimated';
+import { MediaViewerModal } from './MediaViewerModal';
+import Animated, { FadeInRight, FadeInLeft } from 'react-native-reanimated';
 
 interface MessageBubbleProps {
   id: string;
   text: string;
   isMe: boolean;
+  senderName?: string;
   timestamp: string;
   seen?: boolean;
   status?: 'sent' | 'delivered' | 'read';
@@ -20,6 +31,7 @@ interface MessageBubbleProps {
   isVoice?: boolean;
   voiceDuration?: number;
   isPlaying?: boolean;
+  isTemp?: boolean;
   onPlayVoice?: () => void;
   onDelete?: () => void;
   onReact?: (reaction: string) => void;
@@ -48,11 +60,18 @@ interface MessageBubbleProps {
 }
 
 const EMOJI_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
+const WAVEFORM_BARS = [6, 13, 9, 18, 12, 20, 10, 16, 11, 7, 15, 9];
+const DEFAULT_MEDIA_TEXTS = new Set([
+  '📷 Sent a photo',
+  '🎥 Sent a video',
+  '🎤 Voice message',
+  '📄 Sent a document',
+]);
 
-export const MessageBubble = ({
-  id,
+export const MessageBubble = React.memo(({
   text,
   isMe,
+  senderName,
   timestamp,
   seen,
   status,
@@ -63,6 +82,7 @@ export const MessageBubble = ({
   isVoice,
   voiceDuration,
   isPlaying,
+  isTemp = false,
   onPlayVoice,
   onDelete,
   onReact,
@@ -90,18 +110,22 @@ export const MessageBubble = ({
   onSaveInChat,
 }: MessageBubbleProps) => {
   const [showActions, setShowActions] = useState(false);
-  const [imageModalVisible, setImageModalVisible] = useState(false);
-  const [videoModalVisible, setVideoModalVisible] = useState(false);
+  const [viewerVisible, setViewerVisible] = useState(false);
+  const [thumbLoading, setThumbLoading] = useState(false);
+  const lastTapRef = useRef<number>(0);
+
   const resolvedMediaUrl = resolveMediaUrl(mediaUrl);
 
   const dateObj = new Date(timestamp);
   const isInvalid = isNaN(dateObj.getTime());
 
-  const formattedTime = isInvalid ? '--:--' : dateObj.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
+  const formattedTime = isInvalid
+    ? '--:--'
+    : dateObj.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
 
   const handleLongPress = () => {
     if (isSelectionMode) {
@@ -111,18 +135,40 @@ export const MessageBubble = ({
     }
   };
 
+  // Instagram-style double-tap to ❤️ react
   const handlePress = () => {
     if (isSelectionMode) {
       onSelect?.();
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      lastTapRef.current = 0;
+      onReact?.('❤️');
+    } else {
+      lastTapRef.current = now;
+    }
+  };
+
+  const openMediaViewer = () => {
+    if (isSelectionMode) {
+      onSelect?.();
+      return;
+    }
+    setViewerVisible(true);
+    if (isViewOnce && !isMe && !isViewed) {
+      onViewOnceOpened?.();
     }
   };
 
   const enteringAnimation = isMe ? FadeInRight.springify() : FadeInLeft.springify();
   const resolvedIsVoice = isVoice || mediaType === 'audio';
+  const isPhotoOrVideo = mediaType === 'photo' || mediaType === 'video';
+  const hasCustomCaption = Boolean(text && !DEFAULT_MEDIA_TEXTS.has(text.trim()));
 
   const renderStatusTicks = (resolvedStatus: 'sent' | 'delivered' | 'read') => {
     const size = 12;
-    const blueTickColor = '#34B7F1'; // WhatsApp blue tick
+    const blueTickColor = '#34B7F1';
     const grayTickColor = COLORS.subtext;
 
     if (resolvedStatus === 'read' || seen) {
@@ -141,9 +187,7 @@ export const MessageBubble = ({
         </View>
       );
     }
-    return (
-      <FontAwesome name="check" size={size} color={grayTickColor} style={{ marginLeft: 4 }} />
-    );
+    return <FontAwesome name="check" size={size} color={grayTickColor} style={{ marginLeft: 4 }} />;
   };
 
   const formattedVoiceDuration = (secs?: number) => {
@@ -153,14 +197,136 @@ export const MessageBubble = ({
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
+  const renderMediaContent = () => {
+    if (!resolvedMediaUrl || !isPhotoOrVideo) return null;
+
+    // Snapchat-style View Once (photos & videos)
+    if (isViewOnce && !savedInChat) {
+      if (isViewed && !isMe) {
+        return (
+          <View style={styles.viewOnceOpenedBox}>
+            <FontAwesome name="lock" size={15} color="#888" />
+            <Text style={styles.viewOnceOpenedText}>
+              {mediaType === 'video' ? 'View once video • Opened' : 'View once photo • Opened'}
+            </Text>
+          </View>
+        );
+      }
+      return (
+        <TouchableOpacity
+          style={styles.viewOnceUnopenedBox}
+          onPress={openMediaViewer}
+          activeOpacity={0.8}
+        >
+          <View style={styles.viewOnceBadge}>
+            <Text style={styles.viewOnceBadgeText}>1x</Text>
+          </View>
+          <Text style={styles.viewOnceUnopenedText}>
+            {isMe
+              ? isViewed
+                ? `Opened ${mediaType}`
+                : `Sent view once ${mediaType}`
+              : `View once ${mediaType} • Tap to view`}
+          </Text>
+        </TouchableOpacity>
+      );
+    }
+
+    if (mediaType === 'photo') {
+      return (
+        <TouchableOpacity
+          style={styles.mediaBox}
+          onPress={openMediaViewer}
+          onLongPress={handleLongPress}
+          activeOpacity={0.9}
+        >
+          <Image
+            source={{ uri: resolvedMediaUrl }}
+            style={styles.mediaImage}
+            resizeMode="cover"
+            onLoadStart={() => setThumbLoading(true)}
+            onLoadEnd={() => setThumbLoading(false)}
+          />
+          {thumbLoading && !isTemp && (
+            <View style={styles.mediaSpinnerOverlay} pointerEvents="none">
+              <ActivityIndicator size="small" color="#fff" />
+            </View>
+          )}
+          {isTemp && (
+            <View style={styles.uploadingOverlay} pointerEvents="none">
+              <ActivityIndicator size="small" color="#fff" />
+              <Text style={styles.uploadingLabel}>Sending...</Text>
+            </View>
+          )}
+          {savedInChat && (
+            <View style={styles.savedInChatBadge}>
+              <FontAwesome name="bookmark" size={10} color="#fff" style={{ marginRight: 4 }} />
+              <Text style={styles.savedInChatText}>Saved in chat</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      );
+    }
+
+    // Video bubble
+    return (
+      <TouchableOpacity
+        style={styles.videoContainer}
+        onPress={openMediaViewer}
+        onLongPress={handleLongPress}
+        activeOpacity={0.88}
+      >
+        {Platform.OS === 'web' &&
+          React.createElement('video', {
+            src: `${resolvedMediaUrl}#t=0.1`,
+            muted: true,
+            playsInline: true,
+            preload: 'metadata',
+            style: {
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              pointerEvents: 'none',
+            },
+          })}
+
+        <View style={styles.videoTint} pointerEvents="none" />
+
+        <View style={styles.videoBadgeTop} pointerEvents="none">
+          <FontAwesome name="video-camera" size={10} color="#fff" />
+          <Text style={styles.videoBadgeText}>VIDEO</Text>
+        </View>
+
+        {isTemp ? (
+          <View style={styles.uploadingOverlay} pointerEvents="none">
+            <ActivityIndicator size="small" color="#fff" />
+            <Text style={styles.uploadingLabel}>Uploading video...</Text>
+          </View>
+        ) : (
+          <View style={styles.playCircleBtn} pointerEvents="none">
+            <FontAwesome name="play" size={18} color="#fff" style={{ marginLeft: 3 }} />
+          </View>
+        )}
+
+        {savedInChat && (
+          <View style={styles.savedInChatBadge}>
+            <FontAwesome name="bookmark" size={10} color="#fff" style={{ marginRight: 4 }} />
+            <Text style={styles.savedInChatText}>Saved in chat</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
+
   const bubbleContent = (
     <Animated.View
-      layout={Layout.springify()}
       entering={isNew ? enteringAnimation : undefined}
       style={[
         styles.bubbleWrapper,
         isMe ? styles.myContainer : styles.partnerContainer,
-        isSelected && styles.selectedBubbleWrapper
+        isSelected && styles.selectedBubbleWrapper,
       ]}
     >
       {/* Reply preview */}
@@ -176,70 +342,52 @@ export const MessageBubble = ({
       <TouchableOpacity
         onLongPress={handleLongPress}
         onPress={handlePress}
-        activeOpacity={0.8}
-        style={[styles.bubble, isMe ? styles.myBubble : styles.partnerBubble]}
+        activeOpacity={0.85}
+        style={[
+          styles.bubble,
+          isMe ? styles.myBubble : styles.partnerBubble,
+          isPhotoOrVideo && (!isViewOnce || savedInChat) && styles.mediaBubblePadding,
+        ]}
       >
-        {/* Photo preview */}
-        {resolvedMediaUrl && mediaType === 'photo' && (
-          isViewOnce && !savedInChat ? (
-            isViewed && !isMe ? (
-              <View style={styles.viewOnceOpenedBox}>
-                <FontAwesome name="lock" size={16} color="#888" />
-                <Text style={styles.viewOnceOpenedText}>View once photo • Opened</Text>
-              </View>
-            ) : (
-              <TouchableOpacity
-                style={styles.viewOnceUnopenedBox}
-                onPress={() => {
-                  setImageModalVisible(true);
-                  if (!isMe && !isViewed) onViewOnceOpened?.();
-                }}
-              >
-                <View style={styles.viewOnceBadge}>
-                  <Text style={styles.viewOnceBadgeText}>1x</Text>
-                </View>
-                <Text style={styles.viewOnceUnopenedText}>
-                  {isMe ? 'Sent view once photo' : 'View once photo • Tap to view'}
-                </Text>
-              </TouchableOpacity>
-            )
-          ) : (
-            <TouchableOpacity onPress={() => setImageModalVisible(true)}>
-              <Image source={{ uri: resolvedMediaUrl }} style={styles.mediaImage} resizeMode="cover" />
-              {savedInChat && (
-                <View style={styles.savedInChatBadge}>
-                  <FontAwesome name="bookmark" size={10} color="#fff" style={{ marginRight: 4 }} />
-                  <Text style={styles.savedInChatText}>Saved in chat</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          )
-        )}
+        {renderMediaContent()}
 
-        {/* Video preview */}
-        {resolvedMediaUrl && mediaType === 'video' && (
-          <TouchableOpacity
-            style={styles.videoContainer}
-            onPress={() => setVideoModalVisible(true)}
-            activeOpacity={0.85}
-          >
-            <FontAwesome name="play-circle" size={44} color="#fff" />
-            <Text style={styles.videoLabel}>Tap to play video</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Voice/Audio player */}
+        {/* Voice/Audio player with waveform */}
         {resolvedIsVoice && resolvedMediaUrl && (
           <TouchableOpacity
             style={styles.voicePlayer}
             onPress={onPlayVoice}
-            activeOpacity={0.7}
+            onLongPress={handleLongPress}
+            activeOpacity={0.75}
           >
-            <FontAwesome name={isPlaying ? "pause-circle" : "play-circle"} size={32} color={isMe ? "#fff" : COLORS.primary} />
-            <View style={styles.voiceProgressContainer}>
-              <View style={[styles.voiceProgressBar, { backgroundColor: isMe ? '#fff' : COLORS.primary, width: isPlaying ? '100%' : '10%' }]} />
+            <View style={[styles.voicePlayCircle, !isMe && styles.partnerVoicePlayCircle]}>
+              <FontAwesome
+                name={isPlaying ? 'pause' : 'play'}
+                size={13}
+                color={isMe ? '#FF2D55' : '#fff'}
+                style={!isPlaying ? { marginLeft: 2 } : undefined}
+              />
             </View>
-            <Text style={[styles.voiceDuration, { color: isMe ? '#eee' : COLORS.subtext }]}>
+            <View style={styles.waveformRow}>
+              {WAVEFORM_BARS.map((h, i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.waveBar,
+                    {
+                      height: h,
+                      backgroundColor: isMe
+                        ? isPlaying
+                          ? '#fff'
+                          : 'rgba(255,255,255,0.75)'
+                        : isPlaying
+                          ? COLORS.primary
+                          : 'rgba(255,92,151,0.65)',
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+            <Text style={[styles.voiceDuration, { color: isMe ? '#fff' : COLORS.subtext }]}>
               {formattedVoiceDuration(voiceDuration)}
             </Text>
           </TouchableOpacity>
@@ -250,23 +398,37 @@ export const MessageBubble = ({
           <TouchableOpacity
             style={styles.documentContainer}
             onPress={() => Linking.openURL(resolvedMediaUrl)}
-            activeOpacity={0.7}
+            onLongPress={handleLongPress}
+            activeOpacity={0.75}
           >
-            <FontAwesome name="file-text" size={28} color={isMe ? "#fff" : COLORS.primary} />
+            <View style={styles.docIconBox}>
+              <FontAwesome name="file-text" size={22} color="#fff" />
+            </View>
             <View style={styles.documentInfo}>
-              <Text style={[styles.documentName, { color: isMe ? '#fff' : '#fff' }]} numberOfLines={1}>
+              <Text style={styles.documentName} numberOfLines={1}>
                 {resolvedMediaUrl.split('/').pop() || 'Document.pdf'}
               </Text>
-              <Text style={[styles.documentSize, { color: isMe ? '#eee' : COLORS.subtext }]}>
+              <Text style={[styles.documentSize, { color: isMe ? '#ffe4ec' : COLORS.subtext }]}>
                 Tap to open document
               </Text>
             </View>
           </TouchableOpacity>
         )}
 
-        {/* Message text */}
-        {text && !resolvedIsVoice && mediaType !== 'document' ? (
-          <Text style={[styles.text, isMe ? styles.myText : styles.partnerText]}>{text}</Text>
+        {/* Message text / custom media caption */}
+        {text &&
+        !resolvedIsVoice &&
+        mediaType !== 'document' &&
+        (!isPhotoOrVideo || hasCustomCaption) ? (
+          <Text
+            style={[
+              styles.text,
+              isMe ? styles.myText : styles.partnerText,
+              isPhotoOrVideo && styles.mediaCaptionText,
+            ]}
+          >
+            {text}
+          </Text>
         ) : null}
       </TouchableOpacity>
 
@@ -282,17 +444,17 @@ export const MessageBubble = ({
         {isPinned && <FontAwesome name="thumb-tack" size={10} color={COLORS.primary} style={{ marginRight: 4 }} />}
         {isSaved && <FontAwesome name="bookmark" size={10} color={COLORS.primary} style={{ marginRight: 4 }} />}
         <Text style={styles.timestamp}>
-          {formattedTime}{isEdited ? ' (edited)' : ''}
+          {formattedTime}
+          {isEdited ? ' (edited)' : ''}
         </Text>
-        {isMe && (
-          resolvedIsVoice ? (
+        {isMe &&
+          (resolvedIsVoice ? (
             <Text style={[styles.playedStatusText, { color: isPlayed ? '#FF2D55' : '#888888', marginLeft: 5 }]}>
               • {isPlayed ? 'Listened 🎧' : 'Sent'}
             </Text>
           ) : (
             renderStatusTicks(status || (seen ? 'read' : 'sent'))
-          )
-        )}
+          ))}
       </View>
     </Animated.View>
   );
@@ -302,7 +464,7 @@ export const MessageBubble = ({
       {isSelectionMode && (
         <TouchableOpacity onPress={onSelect} style={styles.checkboxContainer}>
           <FontAwesome
-            name={isSelected ? "check-circle" : "circle-o"}
+            name={isSelected ? 'check-circle' : 'circle-o'}
             size={22}
             color={isSelected ? COLORS.primary : COLORS.border}
           />
@@ -342,11 +504,13 @@ export const MessageBubble = ({
 
             <View style={styles.actionDivider} />
 
-            {/* Action buttons */}
             {onReply && (
               <TouchableOpacity
                 style={styles.actionItem}
-                onPress={() => { onReply(); setShowActions(false); }}
+                onPress={() => {
+                  onReply();
+                  setShowActions(false);
+                }}
               >
                 <FontAwesome name="reply" size={16} color="#fff" />
                 <Text style={styles.actionLabel}>Reply</Text>
@@ -356,17 +520,23 @@ export const MessageBubble = ({
             {onCopy && text && !resolvedIsVoice && (
               <TouchableOpacity
                 style={styles.actionItem}
-                onPress={() => { onCopy(); setShowActions(false); }}
+                onPress={() => {
+                  onCopy();
+                  setShowActions(false);
+                }}
               >
                 <FontAwesome name="copy" size={16} color="#fff" />
                 <Text style={styles.actionLabel}>Copy</Text>
               </TouchableOpacity>
             )}
 
-            {isMe && onEdit && text && !resolvedIsVoice && mediaType !== 'document' && mediaType !== 'video' && mediaType !== 'photo' && (
+            {isMe && onEdit && text && !resolvedIsVoice && mediaType !== 'document' && !isPhotoOrVideo && (
               <TouchableOpacity
                 style={styles.actionItem}
-                onPress={() => { onEdit(); setShowActions(false); }}
+                onPress={() => {
+                  onEdit();
+                  setShowActions(false);
+                }}
               >
                 <FontAwesome name="edit" size={16} color="#fff" />
                 <Text style={styles.actionLabel}>Edit</Text>
@@ -377,11 +547,8 @@ export const MessageBubble = ({
               <TouchableOpacity
                 style={styles.actionItem}
                 onPress={() => {
-                  if (isPinned) {
-                    onUnpin?.();
-                  } else {
-                    onPin?.();
-                  }
+                  if (isPinned) onUnpin?.();
+                  else onPin?.();
                   setShowActions(false);
                 }}
               >
@@ -394,15 +561,12 @@ export const MessageBubble = ({
               <TouchableOpacity
                 style={styles.actionItem}
                 onPress={() => {
-                  if (isSaved) {
-                    onUnsave?.();
-                  } else {
-                    onSave?.();
-                  }
+                  if (isSaved) onUnsave?.();
+                  else onSave?.();
                   setShowActions(false);
                 }}
               >
-                <FontAwesome name={isSaved ? "bookmark" : "bookmark-o"} size={16} color="#fff" />
+                <FontAwesome name={isSaved ? 'bookmark' : 'bookmark-o'} size={16} color="#fff" />
                 <Text style={styles.actionLabel}>{isSaved ? 'Unsave' : 'Save'}</Text>
               </TouchableOpacity>
             )}
@@ -410,7 +574,10 @@ export const MessageBubble = ({
             {onForward && (
               <TouchableOpacity
                 style={styles.actionItem}
-                onPress={() => { onForward(); setShowActions(false); }}
+                onPress={() => {
+                  onForward();
+                  setShowActions(false);
+                }}
               >
                 <FontAwesome name="mail-forward" size={16} color="#fff" />
                 <Text style={styles.actionLabel}>Forward</Text>
@@ -420,7 +587,10 @@ export const MessageBubble = ({
             {onShare && (
               <TouchableOpacity
                 style={styles.actionItem}
-                onPress={() => { onShare(); setShowActions(false); }}
+                onPress={() => {
+                  onShare();
+                  setShowActions(false);
+                }}
               >
                 <FontAwesome name="share" size={16} color="#fff" />
                 <Text style={styles.actionLabel}>Share</Text>
@@ -430,7 +600,10 @@ export const MessageBubble = ({
             {onDelete && (
               <TouchableOpacity
                 style={styles.actionItem}
-                onPress={() => { onDelete(); setShowActions(false); }}
+                onPress={() => {
+                  onDelete();
+                  setShowActions(false);
+                }}
               >
                 <FontAwesome name="trash" size={16} color={COLORS.danger} />
                 <Text style={[styles.actionLabel, { color: COLORS.danger }]}>Delete</Text>
@@ -440,52 +613,28 @@ export const MessageBubble = ({
         </TouchableOpacity>
       </Modal>
 
-      {/* Full-screen image modal */}
-      {resolvedMediaUrl && mediaType === 'photo' && (
-        <Modal visible={imageModalVisible} transparent animationType="fade" onRequestClose={() => setImageModalVisible(false)}>
-          <View style={styles.imageModalOverlay}>
-            <TouchableOpacity style={styles.imageModalClose} onPress={() => setImageModalVisible(false)}>
-              <FontAwesome name="times" size={24} color="#fff" />
-            </TouchableOpacity>
-            <Image source={{ uri: resolvedMediaUrl }} style={styles.fullImage} resizeMode="contain" />
-
-            {/* Snapchat style Save in Chat option */}
-            {onSaveInChat && !savedInChat && (
-              <TouchableOpacity
-                style={styles.saveInChatModalBtn}
-                onPress={() => {
-                  onSaveInChat();
-                  setImageModalVisible(false);
-                }}
-              >
-                <FontAwesome name="bookmark" size={16} color="#fff" style={{ marginRight: 6 }} />
-                <Text style={styles.saveInChatModalText}>Save to Chat</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </Modal>
-      )}
-
-      {/* Full-screen video player modal */}
-      {resolvedMediaUrl && mediaType === 'video' && (
-        <Modal visible={videoModalVisible} transparent animationType="fade" onRequestClose={() => setVideoModalVisible(false)}>
-          <View style={styles.imageModalOverlay}>
-            <TouchableOpacity style={styles.imageModalClose} onPress={() => setVideoModalVisible(false)}>
-              <FontAwesome name="times" size={24} color="#fff" />
-            </TouchableOpacity>
-            <Video
-              source={{ uri: resolvedMediaUrl }}
-              style={styles.fullImage}
-              useNativeControls
-              resizeMode={ResizeMode.CONTAIN}
-              shouldPlay
-            />
-          </View>
-        </Modal>
+      {/* Unified WhatsApp / Instagram / Snapchat Fullscreen Media Viewer */}
+      {resolvedMediaUrl && isPhotoOrVideo && (
+        <MediaViewerModal
+          visible={viewerVisible}
+          onClose={() => setViewerVisible(false)}
+          mediaUrl={resolvedMediaUrl}
+          mediaType={mediaType === 'video' ? 'video' : 'photo'}
+          senderName={isMe ? 'You' : senderName || 'Partner'}
+          timestamp={formattedTime}
+          caption={text}
+          reaction={reaction}
+          isViewOnce={isViewOnce && !savedInChat}
+          savedInChat={savedInChat}
+          onSaveInChat={onSaveInChat}
+          onReply={onReply}
+          onReact={onReact}
+          onShare={onShare}
+        />
       )}
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   rowLayout: {
@@ -523,9 +672,10 @@ const styles = StyleSheet.create({
   replyPreview: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderRadius: 8,
-    padding: 6,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     marginBottom: 4,
     maxWidth: '100%',
   },
@@ -544,73 +694,156 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   bubble: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 22,
+    borderRadius: 20,
     maxWidth: '100%',
+  },
+  mediaBubblePadding: {
+    padding: 5,
   },
   myBubble: {
     backgroundColor: '#FF2D55',
-    borderBottomRightRadius: 18,
+    borderBottomRightRadius: 6,
   },
   partnerBubble: {
-    backgroundColor: '#1E1E1E',
-    borderBottomLeftRadius: 18,
+    backgroundColor: '#1E1E24',
+    borderBottomLeftRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
+  mediaBox: {
+    width: 224,
+    height: 170,
+    borderRadius: 15,
+    overflow: 'hidden',
+    backgroundColor: '#111',
+    position: 'relative',
   },
   mediaImage: {
-    width: 200,
-    height: 150,
-    borderRadius: 12,
-    marginBottom: 4,
+    width: '100%',
+    height: '100%',
   },
-  videoContainer: {
-    width: 200,
-    height: 150,
-    borderRadius: 12,
-    backgroundColor: '#000',
+  mediaSpinnerOverlay: {
+    ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 4,
+    backgroundColor: 'rgba(0,0,0,0.35)',
   },
-  videoLabel: {
+  uploadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.58)',
+    gap: 6,
+  },
+  uploadingLabel: {
     color: '#fff',
-    fontSize: 12,
-    marginTop: 4,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  videoContainer: {
+    width: 224,
+    height: 164,
+    borderRadius: 15,
+    backgroundColor: '#0E0E14',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  videoTint: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  videoBadgeTop: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  videoBadgeText: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  playCircleBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  mediaCaptionText: {
+    paddingHorizontal: 8,
+    paddingTop: 7,
+    paddingBottom: 3,
   },
   voicePlayer: {
     flexDirection: 'row',
     alignItems: 'center',
-    width: 180,
-    paddingVertical: 4,
-    gap: 8,
+    width: 205,
+    paddingVertical: 3,
+    gap: 10,
   },
-  voiceProgressContainer: {
+  voicePlayCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  partnerVoicePlayCircle: {
+    backgroundColor: COLORS.primary,
+  },
+  waveformRow: {
     flex: 1,
-    height: 4,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 2,
-    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 22,
   },
-  voiceProgressBar: {
-    height: '100%',
+  waveBar: {
+    width: 3,
+    borderRadius: 1.5,
   },
   voiceDuration: {
-    fontSize: 12,
-    fontWeight: '500',
+    fontSize: 11,
+    fontWeight: '600',
   },
   documentContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    width: 200,
-    gap: 12,
-    paddingVertical: 6,
+    width: 215,
+    gap: 10,
+    paddingVertical: 4,
+  },
+  docIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   documentInfo: {
     flex: 1,
   },
   documentName: {
-    fontSize: 14,
-    fontWeight: 'bold',
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
   },
   documentSize: {
     fontSize: 11,
@@ -618,14 +851,14 @@ const styles = StyleSheet.create({
   },
   text: {
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: 21,
   },
   myText: { color: '#fff' },
-  partnerText: { color: '#eee' },
+  partnerText: { color: '#f1f1f5' },
   reactionBubble: {
     position: 'absolute',
     bottom: -10,
-    backgroundColor: COLORS.card,
+    backgroundColor: '#1A1A22',
     borderRadius: 12,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -639,7 +872,7 @@ const styles = StyleSheet.create({
   statusContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 3,
+    marginTop: 4,
   },
   myStatusContainer: { justifyContent: 'flex-end' },
   partnerStatusContainer: { justifyContent: 'flex-start' },
@@ -653,34 +886,34 @@ const styles = StyleSheet.create({
   },
   actionOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   actionMenu: {
-    backgroundColor: COLORS.card,
-    borderRadius: 16,
-    padding: 12,
-    width: 260,
+    backgroundColor: '#17171E',
+    borderRadius: 18,
+    padding: 14,
+    width: 270,
     borderWidth: 1,
-    borderColor: '#333',
+    borderColor: 'rgba(255,255,255,0.12)',
   },
   emojiRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
   emojiBtn: {
     padding: 6,
     borderRadius: 20,
   },
   emojiBtnActive: {
-    backgroundColor: 'rgba(255, 77, 141, 0.2)',
+    backgroundColor: 'rgba(255, 77, 141, 0.25)',
   },
   emojiText: { fontSize: 22 },
   actionDivider: {
     height: 1,
-    backgroundColor: '#333',
+    backgroundColor: 'rgba(255,255,255,0.1)',
     marginVertical: 8,
   },
   actionItem: {
@@ -694,29 +927,12 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 15,
   },
-  imageModalOverlay: {
-    flex: 1,
-    backgroundColor: '#000',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  imageModalClose: {
-    position: 'absolute',
-    top: 50,
-    right: 20,
-    zIndex: 10,
-    padding: 10,
-  },
-  fullImage: {
-    width: '100%',
-    height: '80%',
-  },
   viewOnceUnopenedBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: 'rgba(255, 42, 85, 0.15)',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(255, 42, 85, 0.16)',
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#FF2A55',
@@ -743,14 +959,14 @@ const styles = StyleSheet.create({
   viewOnceOpenedBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderRadius: 12,
     gap: 8,
   },
   viewOnceOpenedText: {
-    color: '#888',
+    color: '#999',
     fontSize: 13,
     fontStyle: 'italic',
   },
@@ -758,32 +974,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     position: 'absolute',
-    bottom: 6,
-    left: 6,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+    bottom: 8,
+    left: 8,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
   savedInChatText: {
     color: '#fff',
     fontSize: 10,
-    fontWeight: 'bold',
-  },
-  saveInChatModalBtn: {
-    position: 'absolute',
-    bottom: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 25,
-    elevation: 4,
-  },
-  saveInChatModalText: {
-    color: '#fff',
-    fontSize: 15,
     fontWeight: 'bold',
   },
 });

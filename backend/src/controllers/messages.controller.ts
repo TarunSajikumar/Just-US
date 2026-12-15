@@ -117,23 +117,28 @@ export const createMessage = async (req: AuthRequest, res: Response) => {
       status: status as any,
     });
 
-    return res.status(201).json({
-      message: {
-        id: newMessage._id,
-        sender_id: newMessage.sender_id,
-        receiver_id: newMessage.receiver_id,
-        message: newMessage.message,
-        read: newMessage.read,
-        status: status,
-        reply_to: newMessage.reply_to || null,
-        is_voice: newMessage.is_voice || false,
-        voice_duration: newMessage.voice_duration || 0,
-        is_pinned: newMessage.is_pinned || false,
-        is_saved: false,
-        is_edited: false,
-        created_at: newMessage.createdAt,
-      },
-    });
+    const payload = {
+      id: newMessage._id,
+      sender_id: newMessage.sender_id,
+      receiver_id: newMessage.receiver_id,
+      message: newMessage.message,
+      read: newMessage.read,
+      status: status,
+      reply_to: newMessage.reply_to || null,
+      is_voice: newMessage.is_voice || false,
+      voice_duration: newMessage.voice_duration || 0,
+      is_pinned: newMessage.is_pinned || false,
+      is_saved: false,
+      is_edited: false,
+      created_at: newMessage.createdAt,
+    };
+
+    // Push directly to partner's personal socket room for minimal latency
+    if (io) {
+      io.to(partnerId).emit("message", payload);
+    }
+
+    return res.status(201).json({ message: payload });
   } catch (error) {
     console.error("createMessage error:", error);
     return res.status(500).json({ message: "Failed to save message" });
@@ -297,7 +302,7 @@ export const addReaction = async (req: AuthRequest, res: Response) => {
  */
 export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
   const userId = req.userId!;
-  const { partnerId, mediaType, voiceDuration, isViewOnce } = req.body;
+  const { partnerId, mediaType, voiceDuration, isViewOnce, caption } = req.body;
 
   if (!partnerId || !mongoose.Types.ObjectId.isValid(partnerId) || !mediaType) {
     return res.status(400).json({ message: "Valid partnerId and mediaType are required" });
@@ -334,10 +339,20 @@ export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
       mediaUrl = `data:${mime};base64,${b64}`;
     }
 
+    const defaultText =
+      mediaType === 'photo'
+        ? '📷 Sent a photo'
+        : mediaType === 'video'
+          ? '🎥 Sent a video'
+          : mediaType === 'audio'
+            ? '🎤 Voice message'
+            : '📄 Sent a document';
+    const cleanCaption = typeof caption === 'string' && caption.trim() ? caption.trim() : defaultText;
+
     const newMessage: any = await Message.create({
       sender_id: userObjectId,
       receiver_id: partnerObjectId,
-      message: mediaType === 'photo' ? "📷 Sent a photo" : mediaType === 'video' ? "🎥 Sent a video" : mediaType === 'audio' ? "🎤 Voice message" : "📄 Sent a document",
+      message: cleanCaption,
       media_url: mediaUrl,
       media_type: mediaType,
       is_voice: mediaType === 'audio',
@@ -346,27 +361,32 @@ export const uploadMediaMessage = async (req: AuthRequest, res: Response) => {
       status: status as any,
     });
 
-    return res.status(201).json({
-      message: {
-        id: newMessage._id,
-        sender_id: newMessage.sender_id,
-        receiver_id: newMessage.receiver_id,
-        message: newMessage.message,
-        read: newMessage.read,
-        status: status,
-        media_url: newMessage.media_url,
-        media_type: newMessage.media_type,
-        is_voice: newMessage.is_voice || false,
-        voice_duration: newMessage.voice_duration || 0,
-        is_pinned: newMessage.is_pinned || false,
-        is_view_once: newMessage.is_view_once || false,
-        is_viewed: false,
-        saved_in_chat: false,
-        is_saved: false,
-        is_edited: false,
-        created_at: newMessage.createdAt,
-      },
-    });
+    const payload = {
+      id: newMessage._id,
+      sender_id: newMessage.sender_id,
+      receiver_id: newMessage.receiver_id,
+      message: newMessage.message,
+      read: newMessage.read,
+      status: status,
+      media_url: newMessage.media_url,
+      media_type: newMessage.media_type,
+      is_voice: newMessage.is_voice || false,
+      voice_duration: newMessage.voice_duration || 0,
+      is_pinned: newMessage.is_pinned || false,
+      is_view_once: newMessage.is_view_once || false,
+      is_viewed: false,
+      is_played: false,
+      saved_in_chat: false,
+      is_saved: false,
+      is_edited: false,
+      created_at: newMessage.createdAt,
+    };
+
+    if (io) {
+      io.to(partnerId).emit("message", payload);
+    }
+
+    return res.status(201).json({ message: payload });
   } catch (error) {
     console.error("uploadMediaMessage error:", error);
     return res.status(500).json({ message: "Failed to save media message" });
@@ -444,6 +464,10 @@ export const getPinnedMessages = async (req: AuthRequest, res: Response) => {
       is_voice: m.is_voice || false,
       voice_duration: m.voice_duration || 0,
       is_pinned: m.is_pinned || false,
+      is_view_once: m.is_view_once || false,
+      is_viewed: m.is_viewed || false,
+      is_played: m.is_played || false,
+      saved_in_chat: m.saved_in_chat || false,
       is_saved: m.is_saved_by?.some((id: any) => id.toString() === userId.toString()) || false,
       is_edited: m.is_edited || false,
       created_at: m.createdAt,
@@ -535,6 +559,10 @@ export const getSavedMessages = async (req: AuthRequest, res: Response) => {
       is_voice: m.is_voice || false,
       voice_duration: m.voice_duration || 0,
       is_pinned: m.is_pinned || false,
+      is_view_once: m.is_view_once || false,
+      is_viewed: m.is_viewed || false,
+      is_played: m.is_played || false,
+      saved_in_chat: m.saved_in_chat || false,
       is_saved: true,
       is_edited: m.is_edited || false,
       created_at: m.createdAt,

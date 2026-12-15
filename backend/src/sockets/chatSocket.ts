@@ -34,7 +34,8 @@ export const setupSockets = (io: Server) => {
       User.findByIdAndUpdate(userId, { isOnline: true }).then(async (userObj) => {
         if (userObj && userObj.partner_id) {
           const partnerId = userObj.partner_id.toString();
-          
+          socket.join(roomId(userId, partnerId));
+
           // Emit online status change to partner room
           io.to(partnerId).emit("user_status_change", { userId, status: "online" });
 
@@ -93,8 +94,8 @@ export const setupSockets = (io: Server) => {
         ...message,
         sender_id: userId, // enforce authenticated user ID for safety
       };
-      
-      socket.to(room).emit("message", sanitizedMessage);
+
+      socket.to(room).to(receiverId).emit("message", sanitizedMessage);
       console.log(`Socket message from ${userId} to ${receiverId} broadcasted in room ${room}`);
     });
 
@@ -102,12 +103,13 @@ export const setupSockets = (io: Server) => {
     socket.on("send_media", (data: { receiverId: string; mediaMessage: any }) => {
       if (!userId) return;
       const { receiverId, mediaMessage } = data;
+      if (!receiverId || !mediaMessage) return;
       const room = roomId(userId, receiverId);
       const sanitizedMediaMessage = {
         ...mediaMessage,
         sender_id: userId, // enforce authenticated user ID for safety
       };
-      socket.to(room).emit("message", sanitizedMediaMessage);
+      socket.to(room).to(receiverId).emit("message", sanitizedMediaMessage);
     });
 
     // ── Delete message ────────────────────────────────────
@@ -261,7 +263,7 @@ export const setupSockets = (io: Server) => {
     socket.on("game_move", (data: { partnerId: string; gameType: string; gameState: any }) => {
       if (!userId || !data.partnerId) return;
       const room = roomId(userId, data.partnerId);
-      socket.to(room).emit("game_move", { senderId: userId, ...data });
+      socket.to(room).to(data.partnerId).emit("game_move", { senderId: userId, ...data });
     });
 
     // ── Thumb Kiss Socket Events ──────────────────────────────────────────
