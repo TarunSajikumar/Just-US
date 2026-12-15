@@ -284,12 +284,14 @@ export const MessageBubble = ({
         <Text style={styles.timestamp}>
           {formattedTime}{isEdited ? ' (edited)' : ''}
         </Text>
-        {resolvedIsVoice ? (
-          <Text style={[styles.playedStatusText, { color: isPlayed ? '#FF2D55' : '#888888', marginLeft: 5 }]}>
-            • {isPlayed ? 'Listened 🎧' : 'Sent'}
-          </Text>
-        ) : (
-          isMe && renderStatusTicks(status || (seen ? 'read' : 'sent'))
+        {isMe && (
+          resolvedIsVoice ? (
+            <Text style={[styles.playedStatusText, { color: isPlayed ? '#FF2D55' : '#888888', marginLeft: 5 }]}>
+              • {isPlayed ? 'Listened 🎧' : 'Sent'}
+            </Text>
+          ) : (
+            renderStatusTicks(status || (seen ? 'read' : 'sent'))
+          )
         )}
       </View>
     </Animated.View>
