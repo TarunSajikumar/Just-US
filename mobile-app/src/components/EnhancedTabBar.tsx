@@ -756,11 +756,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   fabSheen: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: FAB_SIZE / 2,
   },
   fabRim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: FAB_SIZE / 2,
     borderWidth: 1,
     borderColor: 'rgba(255, 230, 240, 0.42)',

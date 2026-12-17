@@ -783,7 +783,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   gridVideoShade: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.32)',
   },
   gridPlayCircle: {

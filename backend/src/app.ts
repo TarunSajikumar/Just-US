@@ -23,6 +23,7 @@ import periodRoutes from "./routes/period.routes";
 import eighteenPlusRoutes from "./routes/18plus.routes";
 import appLockRoutes from "./routes/applock.routes";
 import heartsRoutes from "./routes/hearts.routes";
+import hiddenGalleryRoutes from "./routes/hiddenGallery.routes";
 import { authMiddleware } from "./middleware/auth.middleware";
 import { UPLOADS_ROOT } from "./middleware/uploadMiddleware";
 
@@ -545,6 +546,7 @@ app.use("/api/period", periodRoutes);
 app.use("/api/18plus", eighteenPlusRoutes);
 app.use("/api/applock", appLockRoutes);
 app.use("/api/hearts", heartsRoutes);
+app.use("/api/hidden-gallery", hiddenGalleryRoutes);
 
 app.get("/api/me", authMiddleware, (req: any, res) => {
   res.json({ userId: req.userId });

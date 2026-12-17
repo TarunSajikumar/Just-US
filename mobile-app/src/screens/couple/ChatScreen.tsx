@@ -25,6 +25,7 @@ import { ChatHeader } from '../../components/chat/ChatHeader';
 import { MessageBubble } from '../../components/chat/MessageBubble';
 import { ChatInput } from '../../components/chat/ChatInput';
 import { MediaComposerModal, ComposerMediaAsset } from '../../components/chat/MediaComposerModal';
+import { CameraCaptureModal } from '../../components/chat/CameraCaptureModal';
 import { CollectionModal } from '../../components/chat/CollectionModal';
 import { CoupleMiniGamesModal } from '../../components/chat/CoupleMiniGamesModal';
 import { ChatProfileModal } from '../../components/chat/ChatProfileModal';
@@ -33,6 +34,7 @@ import { StreakModal } from '../../components/StreakModal';
 import { socketService } from '../../services/socket';
 import { useAuthStore } from '../../store/authStore';
 import { messageService, ChatMessage, resolveMediaUrl } from '../../services/messageService';
+import { hiddenGalleryService } from '../../services/hiddenGalleryService';
 import { api } from '../../services/api';
 import { FontAwesome, Ionicons, Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -45,7 +47,15 @@ import Animated, {
   SlideInDown,
   SlideOutDown,
 } from 'react-native-reanimated';
-import { Audio } from 'expo-av';
+import {
+  AudioPlayer,
+  RecordingPresets,
+  createAudioPlayer,
+  getRecordingPermissionsAsync,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from 'expo-audio';
 
 const PAGE_SIZE = 50;
 const MAX_SELECTION = 5;
@@ -82,19 +92,28 @@ const TypingDots = () => {
 };
 
 const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: number) => void }) => {
-  const [recording, setRecording] = useState<any>(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const intervalRef = useRef<any>(null);
 
+  useEffect(() => {
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
+  }, []);
+
   const startRecording = async () => {
     try {
-      const { status: existingStatus } = await Audio.getPermissionsAsync();
+      const { status: existingStatus } = await getRecordingPermissionsAsync();
       let finalStatus = existingStatus;
 
       if (existingStatus !== 'granted') {
-        const { status } = await Audio.requestPermissionsAsync();
+        const { status } = await requestRecordingPermissionsAsync();
         finalStatus = status;
       }
 
@@ -110,15 +129,13 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
         return;
       }
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
       });
 
-      const { recording: newRecording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
-      );
-      setRecording(newRecording);
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
       setIsRecording(true);
       setRecordingDuration(0);
 
@@ -134,7 +151,7 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
   };
 
   const stopAndSendRecording = async () => {
-    if (!recording) return;
+    if (!isRecording) return;
 
     setIsRecording(false);
     if (intervalRef.current) {
@@ -144,15 +161,15 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
 
     setIsProcessing(true);
     try {
-      const status = await recording.getStatusAsync().catch(() => null);
-      await recording.stopAndUnloadAsync();
-      const uri = recording.getURI();
+      const status = audioRecorder.getStatus();
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri;
       const durationMs = typeof status?.durationMillis === 'number' ? status.durationMillis : 0;
       const duration = Math.max(recordingDuration, Math.round(durationMs / 1000));
 
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
       }).catch(() => {});
 
       if (uri && (duration >= 1 || durationMs >= 500)) {
@@ -165,24 +182,26 @@ const VoiceRecorder = ({ onSendVoice }: { onSendVoice: (uri: string, duration: n
       Toast.show({ type: 'error', text1: 'Failed to send voice message' });
     } finally {
       setIsProcessing(false);
-      setRecording(null);
       setRecordingDuration(0);
     }
   };
 
   const cancelRecording = async () => {
-    if (!recording) return;
+    if (!isRecording) return;
     setIsRecording(false);
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
     try {
-      await recording.stopAndUnloadAsync();
+      await audioRecorder.stop();
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
     } catch (err) {
       console.error('Failed to cancel recording:', err);
     } finally {
-      setRecording(null);
       setRecordingDuration(0);
     }
   };
@@ -273,12 +292,19 @@ export default function ChatScreen({ navigation }: any) {
   const [messageToEdit, setMessageToEdit] = useState<ChatMessage | null>(null);
   const [editText, setEditText] = useState('');
   const [editModalVisible, setEditModalVisible] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | { mode: 'single'; messageId: string }
+    | { mode: 'bulk'; messageIds: string[] }
+    | null
+  >(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [savedMessages, setSavedMessages] = useState<ChatMessage[]>([]);
   const [isSavedMessagesVisible, setIsSavedMessagesVisible] = useState(false);
 
   // Snapchat View-Once & Media Composer & Mini Games & Us Profile & Streak states
   const [isViewOnceMode, setIsViewOnceMode] = useState(false);
   const [composerAssets, setComposerAssets] = useState<ComposerMediaAsset[]>([]);
+  const [isCameraVisible, setIsCameraVisible] = useState(false);
   const [isMiniGamesVisible, setIsMiniGamesVisible] = useState(false);
   const [isProfileModalVisible, setIsProfileModalVisible] = useState(false);
   const [isThumbKissVisible, setIsThumbKissVisible] = useState(false);
@@ -296,8 +322,27 @@ export default function ChatScreen({ navigation }: any) {
   const isMiniGamesVisibleRef = useRef(false);
   isMiniGamesVisibleRef.current = isMiniGamesVisible;
   const typingTimeoutRef = useRef<any>(null);
-  const audioRef = useRef<any>(null);
+  const audioRef = useRef<AudioPlayer | null>(null);
+  const audioSubRef = useRef<{ remove: () => void } | null>(null);
   const isMounted = useRef(true);
+
+  const stopCurrentAudio = useCallback(() => {
+    if (audioSubRef.current) {
+      try {
+        audioSubRef.current.remove();
+      } catch {}
+      audioSubRef.current = null;
+    }
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+      } catch {}
+      try {
+        audioRef.current.remove();
+      } catch {}
+      audioRef.current = null;
+    }
+  }, []);
 
   const scrollToBottom = useCallback((animated = true) => {
     requestAnimationFrame(() => {
@@ -313,11 +358,9 @@ export default function ChatScreen({ navigation }: any) {
     isMounted.current = true;
     return () => {
       isMounted.current = false;
-      if (audioRef.current) {
-        audioRef.current.unloadAsync().catch(() => { });
-      }
+      stopCurrentAudio();
     };
-  }, []);
+  }, [stopCurrentAudio]);
 
   // ─── Load Pinned & Saved Messages ──────────────────────────────────────────
   const loadPinnedMessages = useCallback(async () => {
@@ -991,32 +1034,64 @@ export default function ChatScreen({ navigation }: any) {
     }
   }, []);
 
-  const captureCameraPhoto = useCallback(async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      Toast.show({ type: 'error', text1: 'Camera permission required' });
-      return;
-    }
+  const launchDeviceCamera = useCallback(async () => {
+    try {
+      const { status: existingStatus, canAskAgain } = await ImagePicker.getCameraPermissionsAsync();
+      let finalStatus = existingStatus;
 
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images', 'videos'],
-      allowsEditing: false,
-      quality: 0.85,
-    });
+      if (existingStatus !== 'granted') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        finalStatus = permission.status;
+        if (!permission.granted && !permission.canAskAgain && !canAskAgain) {
+          Alert.alert(
+            'Camera Permission Needed 📷',
+            'Please allow camera access in Settings so you can take and send photos in chat.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+          return;
+        }
+      }
 
-    if (!result.canceled && result.assets && result.assets[0]) {
-      const asset = result.assets[0];
-      setComposerAssets([
-        {
-          id: `${Date.now()}_cam`,
-          uri: asset.uri,
-          mediaType: asset.type === 'video' ? 'video' : 'photo',
-          mimeType: asset.mimeType,
-          fileName: asset.fileName,
-        },
-      ]);
+      if (finalStatus !== 'granted') {
+        Toast.show({ type: 'error', text1: 'Camera permission required' });
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.9,
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        setComposerAssets([
+          {
+            id: `${Date.now()}_cam`,
+            uri: asset.uri,
+            mediaType: asset.type === 'video' ? 'video' : 'photo',
+            mimeType: asset.mimeType,
+            fileName: asset.fileName,
+            fromCamera: true,
+          },
+        ]);
+      }
+    } catch (error) {
+      console.error('Camera launch error:', error);
+      Toast.show({ type: 'error', text1: 'Unable to open camera on this device' });
     }
   }, []);
+
+  const captureCameraPhoto = useCallback(async () => {
+    if (Platform.OS === 'web') {
+      setIsCameraVisible(true);
+      return;
+    }
+    await launchDeviceCamera();
+  }, [launchDeviceCamera]);
 
   const pickDocument = async () => {
     try {
@@ -1054,42 +1129,43 @@ export default function ChatScreen({ navigation }: any) {
   const playVoiceMessage = useCallback(async (messageId: string, uri: string) => {
     try {
       if (isPlayingVoice === messageId) {
-        if (audioRef.current) {
-          await audioRef.current.stopAsync();
-          await audioRef.current.unloadAsync();
-          audioRef.current = null;
-        }
+        stopCurrentAudio();
         setIsPlayingVoice(null);
         return;
       }
 
-      if (audioRef.current) {
-        await audioRef.current.stopAsync();
-        await audioRef.current.unloadAsync();
-        audioRef.current = null;
-      }
+      stopCurrentAudio();
+
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
 
       const resolvedUri = resolveMediaUrl(uri) || uri;
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: resolvedUri },
-        { shouldPlay: true }
-      );
-      audioRef.current = sound;
+      const player = createAudioPlayer({ uri: resolvedUri });
+      audioRef.current = player;
       setIsPlayingVoice(messageId);
 
-      sound.setOnPlaybackStatusUpdate((status: any) => {
-        if (status.didJustFinish) {
+      audioSubRef.current = player.addListener('playbackStatusUpdate', (status) => {
+        if (status.error) {
+          console.error('Voice playback error:', status.error);
+          Toast.show({ type: 'error', text1: 'Failed to play voice message' });
           setIsPlayingVoice(null);
-          sound.unloadAsync().catch(() => { });
-          audioRef.current = null;
+          stopCurrentAudio();
+        } else if (status.didJustFinish) {
+          setIsPlayingVoice(null);
+          stopCurrentAudio();
         }
       });
+
+      player.play();
     } catch (err) {
       console.error('Failed to play voice message:', err);
       Toast.show({ type: 'error', text1: 'Failed to play voice message' });
+      stopCurrentAudio();
       setIsPlayingVoice(null);
     }
-  }, [isPlayingVoice]);
+  }, [isPlayingVoice, stopCurrentAudio]);
 
   // ─── Pin Message ──────────────────────────────────────────────────────────
   const handlePinMessage = useCallback(async (message: ChatMessage) => {
@@ -1175,17 +1251,46 @@ export default function ChatScreen({ navigation }: any) {
     }
   }, [messageToEdit, editText]);
 
+  // ─── Hide Chat Media in Hidden Gallery ───────────────────────────────────
+  const handleHideInGallery = useCallback(async (message: ChatMessage) => {
+    if (!message.media_url || (message.media_type !== 'photo' && message.media_type !== 'video')) {
+      return;
+    }
+    try {
+      const res = await hiddenGalleryService.addFromChat({
+        messageId: message.id,
+        mediaUrl: message.media_url,
+        mediaType: message.media_type,
+        caption: message.message,
+      });
+      Toast.show({
+        type: 'success',
+        text1: res.alreadySaved ? 'Already in Hidden Gallery 🔒' : 'Added to Hidden Gallery 🔒',
+      });
+    } catch {
+      Toast.show({ type: 'error', text1: 'Failed to hide media in gallery' });
+    }
+  }, []);
+
   // ─── Forward / Share / Copy Message ────────────────────────────────────────
-  const handleForwardMessage = useCallback((message: ChatMessage) => {
-    navigation.navigate('SelectContact', {
-      messageToForward: message,
-      onForward: (targetUserId: string) => {
-        messageService.forwardMessage(message.id, targetUserId)
-          .then(() => Toast.show({ type: 'success', text1: 'Message forwarded' }))
-          .catch(() => Toast.show({ type: 'error', text1: 'Failed to forward' }));
+  const handleForwardMessage = useCallback(
+    async (message: ChatMessage) => {
+      if (!partnerId) return;
+      try {
+        const forwarded = await messageService.forwardMessage(message.id, partnerId);
+        if (isMounted.current && forwarded) {
+          setMessages((prev) =>
+            prev.some((m) => m.id === forwarded.id) ? prev : [...prev, forwarded]
+          );
+          setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+        }
+        Toast.show({ type: 'success', text1: `Forwarded to ${partner?.name || 'partner'}` });
+      } catch {
+        Toast.show({ type: 'error', text1: 'Failed to forward message' });
       }
-    });
-  }, [navigation]);
+    },
+    [partnerId, partner?.name]
+  );
 
   const handleShareMessage = useCallback(async (message: ChatMessage) => {
     try {
@@ -1224,47 +1329,82 @@ export default function ChatScreen({ navigation }: any) {
     }
   }, []);
 
-  const handleCopyMessage = useCallback((message: ChatMessage) => {
-    Clipboard.setString(message.message || '');
-    Toast.show({ type: 'success', text1: 'Message copied' });
+  const handleCopyMessage = useCallback(async (message: ChatMessage) => {
+    const content = message.message || '';
+    try {
+      if (Platform.OS === 'web') {
+        const nav: any = typeof navigator !== 'undefined' ? navigator : null;
+        if (nav?.clipboard?.writeText) {
+          await nav.clipboard.writeText(content);
+        } else {
+          Clipboard.setString(content);
+        }
+      } else {
+        Clipboard.setString(content);
+      }
+      Toast.show({ type: 'success', text1: 'Message copied' });
+    } catch {
+      Clipboard.setString(content);
+      Toast.show({ type: 'success', text1: 'Message copied' });
+    }
   }, []);
 
   // ─── Delete Message ────────────────────────────────────────────────────────
   const handleDeleteMessage = useCallback((messageId: string) => {
-    Alert.alert(
-      'Delete Message',
-      'How would you like to delete this message?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete for me',
-          onPress: async () => {
-            try {
-              await messageService.deleteMessageForMe(messageId);
-              setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
-              setPinnedMessages((prev) => prev.filter((msg) => msg.id !== messageId));
-              setSavedMessages((prev) => prev.filter((msg) => msg.id !== messageId));
-            } catch {
-              Toast.show({ type: 'error', text1: 'Failed to delete message' });
-            }
-          }
-        },
-        {
-          text: 'Delete for everyone',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await messageService.deleteMessage(messageId);
-              setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
-              socketService.deleteMessage(messageId);
-            } catch {
-              Toast.show({ type: 'error', text1: 'Failed to delete message' });
-            }
-          },
-        },
-      ]
-    );
+    setDeleteConfirm({ mode: 'single', messageId });
   }, []);
+
+  const confirmDeleteForMe = useCallback(async () => {
+    if (!deleteConfirm || deleteConfirm.mode !== 'single' || isDeleting) return;
+    const { messageId } = deleteConfirm;
+    setIsDeleting(true);
+    try {
+      await messageService.deleteMessageForMe(messageId);
+      setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
+      setPinnedMessages((prev) => prev.filter((msg) => msg.id !== messageId));
+      setSavedMessages((prev) => prev.filter((msg) => msg.id !== messageId));
+      setDeleteConfirm(null);
+      Toast.show({ type: 'success', text1: 'Message deleted for you' });
+    } catch {
+      Toast.show({ type: 'error', text1: 'Failed to delete message' });
+    } finally {
+      setIsDeleting(false);
+    }
+  }, [deleteConfirm, isDeleting]);
+
+  const confirmDeleteForEveryone = useCallback(async () => {
+    if (!deleteConfirm || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      if (deleteConfirm.mode === 'single') {
+        const { messageId } = deleteConfirm;
+        await messageService.deleteMessage(messageId);
+        setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
+        setPinnedMessages((prev) => prev.filter((msg) => msg.id !== messageId));
+        setSavedMessages((prev) => prev.filter((msg) => msg.id !== messageId));
+        socketService.deleteMessage(messageId);
+        setDeleteConfirm(null);
+        Toast.show({ type: 'success', text1: 'Message deleted' });
+      } else {
+        const ids = deleteConfirm.messageIds;
+        for (const id of ids) {
+          await messageService.deleteMessage(id);
+          socketService.deleteMessage(id);
+        }
+        setMessages((prev) => prev.filter((msg) => !ids.includes(msg.id)));
+        setPinnedMessages((prev) => prev.filter((msg) => !ids.includes(msg.id)));
+        setSavedMessages((prev) => prev.filter((msg) => !ids.includes(msg.id)));
+        setSelectedMessages([]);
+        setIsSelectionMode(false);
+        setDeleteConfirm(null);
+        Toast.show({ type: 'success', text1: `${ids.length} messages deleted` });
+      }
+    } catch {
+      Toast.show({ type: 'error', text1: 'Failed to delete message' });
+    } finally {
+      setIsDeleting(false);
+    }
+  }, [deleteConfirm, isDeleting]);
 
   // ─── React to Message ──────────────────────────────────────────────────────
   const handleReactToMessage = useCallback(async (messageId: string, reaction: string) => {
@@ -1304,32 +1444,7 @@ export default function ChatScreen({ navigation }: any) {
 
   const handleDeleteSelected = useCallback(() => {
     if (selectedMessages.length === 0) return;
-
-    Alert.alert(
-      'Delete Messages',
-      `Delete ${selectedMessages.length} selected messages?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              for (const id of selectedMessages) {
-                await messageService.deleteMessage(id);
-                socketService.deleteMessage(id);
-              }
-              setMessages((prev) => prev.filter((msg) => !selectedMessages.includes(msg.id)));
-              setSelectedMessages([]);
-              setIsSelectionMode(false);
-              Toast.show({ type: 'success', text1: `${selectedMessages.length} messages deleted` });
-            } catch {
-              Toast.show({ type: 'error', text1: 'Failed to delete messages' });
-            }
-          },
-        },
-      ]
-    );
+    setDeleteConfirm({ mode: 'bulk', messageIds: [...selectedMessages] });
   }, [selectedMessages]);
 
   // ─── Mute Chat ────────────────────────────────────────────────────────────
@@ -1353,15 +1468,45 @@ export default function ChatScreen({ navigation }: any) {
   );
 
   // ─── Search Messages ───────────────────────────────────────────────────────
+  const handleSearchQueryChange = useCallback(
+    (q: string) => {
+      setSearchQuery(q);
+      const trimmed = q.trim().toLowerCase();
+      if (!trimmed) {
+        setSearchResults([]);
+        return;
+      }
+      const localMatches = messages.filter(
+        (m) =>
+          typeof m.message === 'string' && m.message.toLowerCase().includes(trimmed)
+      );
+      setSearchResults([...localMatches].reverse());
+    },
+    [messages]
+  );
+
   const handleSearchMessages = useCallback(async () => {
-    if (!searchQuery.trim() || !partnerId) return;
+    const trimmed = searchQuery.trim();
+    if (!trimmed || !partnerId) return;
     try {
-      const results = await messageService.searchMessages(partnerId, searchQuery.trim());
-      setSearchResults(results);
+      const results = await messageService.searchMessages(partnerId, trimmed);
+      const lower = trimmed.toLowerCase();
+      const localMatches = messages.filter(
+        (m) => typeof m.message === 'string' && m.message.toLowerCase().includes(lower)
+      );
+      const seenIds = new Set<string>();
+      const merged: ChatMessage[] = [];
+      for (const item of [...results, ...localMatches]) {
+        if (!seenIds.has(item.id)) {
+          seenIds.add(item.id);
+          merged.push(item);
+        }
+      }
+      setSearchResults(merged);
     } catch {
       Toast.show({ type: 'error', text1: 'Search failed' });
     }
-  }, [partnerId, searchQuery]);
+  }, [partnerId, searchQuery, messages]);
 
   // ─── Jump to Message ──────────────────────────────────────────────────────
   const jumpToMessage = useCallback((messageId: string) => {
@@ -1380,6 +1525,13 @@ export default function ChatScreen({ navigation }: any) {
   const pinnedIds = useMemo(() => new Set(pinnedMessages.map((m) => m.id)), [pinnedMessages]);
   const savedIds = useMemo(() => new Set(savedMessages.map((m) => m.id)), [savedMessages]);
   const selectedIds = useMemo(() => new Set(selectedMessages), [selectedMessages]);
+  const messageTextById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of messages) {
+      if (m.id) map.set(String(m.id), m.message || '');
+    }
+    return map;
+  }, [messages]);
   const currentUid = user?.id || user?._id || '';
 
   const renderItem = useCallback(
@@ -1414,6 +1566,11 @@ export default function ChatScreen({ navigation }: any) {
             ? 'Yesterday'
             : dateStr;
 
+      const resolvedReplyText = item.reply_to
+        ? (messageTextById.get(String(item.reply_to)) ||
+           (/^[a-f0-9]{24}$/i.test(String(item.reply_to)) ? 'Original message' : item.reply_to))
+        : null;
+
       return (
         <View>
           {showDateHeader && (
@@ -1434,7 +1591,7 @@ export default function ChatScreen({ navigation }: any) {
             mediaUrl={item.media_url}
             mediaType={item.media_type}
             reaction={item.reaction}
-            replyTo={item.reply_to}
+            replyTo={resolvedReplyText}
             isVoice={item.is_voice}
             voiceDuration={item.voice_duration}
             isPlaying={isPlayingVoice === item.id}
@@ -1466,6 +1623,7 @@ export default function ChatScreen({ navigation }: any) {
             onCopy={() => handleCopyMessage(item)}
             onForward={() => handleForwardMessage(item)}
             onEdit={() => handleEditMessage(item)}
+            onHideInGallery={() => handleHideInGallery(item)}
             isNew={Boolean(item.isTemp)}
             isSelected={selectedIds.has(item.id)}
             onSelect={() => toggleMessageSelection(item.id)}
@@ -1481,6 +1639,7 @@ export default function ChatScreen({ navigation }: any) {
       pinnedIds,
       savedIds,
       selectedIds,
+      messageTextById,
       isPlayingVoice,
       isSelectionMode,
       playVoiceMessage,
@@ -1494,6 +1653,7 @@ export default function ChatScreen({ navigation }: any) {
       handleCopyMessage,
       handleForwardMessage,
       handleEditMessage,
+      handleHideInGallery,
       toggleMessageSelection,
       handleViewOnceOpened,
       handleSaveInChat,
@@ -1756,7 +1916,14 @@ export default function ChatScreen({ navigation }: any) {
       >
         <View style={styles.searchOverlay}>
           <View style={styles.searchHeaderRow}>
-            <TouchableOpacity onPress={() => setSearchModalVisible(false)} style={styles.searchCloseBtn}>
+            <TouchableOpacity
+              onPress={() => {
+                setSearchModalVisible(false);
+                setSearchQuery('');
+                setSearchResults([]);
+              }}
+              style={styles.searchCloseBtn}
+            >
               <Ionicons name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
             <TextInput
@@ -1764,7 +1931,7 @@ export default function ChatScreen({ navigation }: any) {
               placeholder="Search messages..."
               placeholderTextColor={COLORS.subtext}
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={handleSearchQueryChange}
               onSubmitEditing={handleSearchMessages}
               autoFocus
             />
@@ -1858,6 +2025,58 @@ export default function ChatScreen({ navigation }: any) {
         </View>
       </Modal>
 
+      {/* ─── Delete Message Confirmation Modal ───────────────────── */}
+      <Modal
+        visible={Boolean(deleteConfirm)}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => !isDeleting && setDeleteConfirm(null)}
+      >
+        <View style={styles.editOverlay}>
+          <View style={styles.editContainer}>
+            <Text style={styles.editTitle}>
+              {deleteConfirm?.mode === 'bulk' ? 'Delete Messages' : 'Delete Message'}
+            </Text>
+            <Text style={styles.deletePromptText}>
+              {deleteConfirm?.mode === 'bulk'
+                ? `Delete ${deleteConfirm.messageIds.length} selected message${deleteConfirm.messageIds.length > 1 ? 's' : ''} for everyone?`
+                : 'How would you like to delete this message?'}
+            </Text>
+            <View style={styles.deleteActionsCol}>
+              {deleteConfirm?.mode === 'single' && (
+                <TouchableOpacity
+                  style={[styles.editBtn, styles.editCancelBtn, styles.deleteActionFull]}
+                  onPress={confirmDeleteForMe}
+                  disabled={isDeleting}
+                >
+                  <Text style={styles.editBtnText}>Delete for me</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={[styles.editBtn, styles.deleteDangerBtn, styles.deleteActionFull]}
+                onPress={confirmDeleteForEveryone}
+                disabled={isDeleting}
+              >
+                <Text style={styles.editBtnText}>
+                  {isDeleting
+                    ? 'Deleting...'
+                    : deleteConfirm?.mode === 'bulk'
+                      ? 'Delete'
+                      : 'Delete for everyone'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.editBtn, styles.editCancelBtn, styles.deleteActionFull]}
+                onPress={() => setDeleteConfirm(null)}
+                disabled={isDeleting}
+              >
+                <Text style={styles.editBtnText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Love Blast Animation */}
       {showLoveBlast && (
         <View style={styles.blastOverlay} pointerEvents="none">
@@ -1866,6 +2085,26 @@ export default function ChatScreen({ navigation }: any) {
           </Animated.View>
         </View>
       )}
+
+      {/* ─── Web Live Camera Capture Modal ─────────────────────── */}
+      <CameraCaptureModal
+        visible={isCameraVisible}
+        onClose={() => setIsCameraVisible(false)}
+        onCapture={(captured) => {
+          setIsCameraVisible(false);
+          setComposerAssets([
+            {
+              id: `${Date.now()}_cam`,
+              uri: captured.uri,
+              mediaType: 'photo',
+              mimeType: captured.mimeType,
+              fileName: captured.fileName,
+              fromCamera: true,
+            },
+          ]);
+        }}
+        onFallbackPicker={launchDeviceCamera}
+      />
 
       {/* ─── WhatsApp / Snapchat Media Preview & Caption Composer ── */}
       <MediaComposerModal
@@ -1876,6 +2115,11 @@ export default function ChatScreen({ navigation }: any) {
         onCancel={() => setComposerAssets([])}
         onRemoveAsset={(id) =>
           setComposerAssets((prev) => prev.filter((item) => item.id !== id))
+        }
+        onUpdateAsset={(id, updated) =>
+          setComposerAssets((prev) =>
+            prev.map((item) => (item.id === id ? { ...item, ...updated } : item))
+          )
         }
         onSend={(caption, viewOnce) =>
           sendPreparedAssets(composerAssets, caption, viewOnce)
@@ -2291,12 +2535,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   editContainer: {
-    backgroundColor: COLORS.card,
+    backgroundColor: '#171720',
     borderRadius: 16,
     width: '85%',
+    maxWidth: 360,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#444',
+    borderColor: '#333342',
+  },
+  deletePromptText: {
+    color: '#B5B5C3',
+    fontSize: 14,
+    marginBottom: 16,
+    lineHeight: 20,
+  },
+  deleteActionsCol: {
+    gap: 10,
+  },
+  deleteActionFull: {
+    alignItems: 'center',
+  },
+  deleteDangerBtn: {
+    backgroundColor: COLORS.danger,
   },
   editTitle: {
     color: '#fff',

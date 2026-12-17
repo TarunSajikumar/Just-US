@@ -23,6 +23,8 @@ export const TogetherDashboardCard: React.FC<TogetherDashboardCardProps> = ({
   userName = 'You',
   partnerName = 'Partner',
   relationshipStartDate,
+  userAvatar,
+  partnerAvatar,
   onUploadPhotoPress,
 }) => {
   const breakdown = getDetailedTogetherBreakdown(relationshipStartDate) || {

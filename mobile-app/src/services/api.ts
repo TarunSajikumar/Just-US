@@ -21,7 +21,14 @@ http.interceptors.request.use(async (config) => {
 http.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response?.status === 401) {
+    const reqUrl: string = error.config?.url || '';
+    const isPinOrLoginEndpoint =
+      reqUrl.includes('/hidden-gallery/lock/') ||
+      reqUrl.includes('/applock/') ||
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/verify');
+
+    if (error.response?.status === 401 && !isPinOrLoginEndpoint) {
       console.log(`🚪 Logging out user due to unauthorized response`);
       await storageService.deleteItem('userToken');
       // Lazy import to break circular dependency

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -57,6 +57,7 @@ interface MessageBubbleProps {
   savedInChat?: boolean;
   onViewOnceOpened?: () => void;
   onSaveInChat?: () => void;
+  onHideInGallery?: () => void;
 }
 
 const EMOJI_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
@@ -108,13 +109,47 @@ export const MessageBubble = React.memo(({
   savedInChat = false,
   onViewOnceOpened,
   onSaveInChat,
+  onHideInGallery,
 }: MessageBubbleProps) => {
   const [showActions, setShowActions] = useState(false);
   const [viewerVisible, setViewerVisible] = useState(false);
-  const [thumbLoading, setThumbLoading] = useState(false);
+  const resolvedMediaUrl = resolveMediaUrl(mediaUrl);
+  const thumbToken = mediaType === 'photo' && resolvedMediaUrl ? resolvedMediaUrl : '';
+  const [thumbRetryKey, setThumbRetryKey] = useState(0);
+  const [prevThumbToken, setPrevThumbToken] = useState(`${thumbToken}|0`);
+  const [thumbLoading, setThumbLoading] = useState(Boolean(thumbToken));
+  const [thumbError, setThumbError] = useState(false);
   const lastTapRef = useRef<number>(0);
 
-  const resolvedMediaUrl = resolveMediaUrl(mediaUrl);
+  const currentThumbToken = `${thumbToken}|${thumbRetryKey}`;
+  if (currentThumbToken !== prevThumbToken) {
+    setPrevThumbToken(currentThumbToken);
+    setThumbLoading(Boolean(thumbToken));
+    setThumbError(false);
+  }
+
+  const handleThumbReady = useCallback(() => {
+    setThumbLoading(false);
+    setThumbError(false);
+  }, []);
+
+  const handleThumbError = useCallback(() => {
+    setThumbLoading(false);
+    setThumbError(true);
+  }, []);
+
+  const handleThumbRetry = useCallback(() => {
+    setThumbError(false);
+    setThumbLoading(true);
+    setThumbRetryKey((k) => k + 1);
+  }, []);
+
+  const handleWebThumbRef = useCallback((el: any) => {
+    if (el && el.complete && el.naturalWidth > 0) {
+      setThumbLoading(false);
+      setThumbError(false);
+    }
+  }, []);
 
   const dateObj = new Date(timestamp);
   const isInvalid = isNaN(dateObj.getTime());
@@ -236,20 +271,48 @@ export const MessageBubble = React.memo(({
       return (
         <TouchableOpacity
           style={styles.mediaBox}
-          onPress={openMediaViewer}
+          onPress={thumbError ? handleThumbRetry : openMediaViewer}
           onLongPress={handleLongPress}
           activeOpacity={0.9}
         >
-          <Image
-            source={{ uri: resolvedMediaUrl }}
-            style={styles.mediaImage}
-            resizeMode="cover"
-            onLoadStart={() => setThumbLoading(true)}
-            onLoadEnd={() => setThumbLoading(false)}
-          />
-          {thumbLoading && !isTemp && (
+          {Platform.OS === 'web' ? (
+            React.createElement('img', {
+              key: `thumb_web_${thumbRetryKey}_${resolvedMediaUrl}`,
+              ref: handleWebThumbRef,
+              src: resolvedMediaUrl,
+              alt: hasCustomCaption ? text : 'Photo',
+              draggable: false,
+              onLoad: handleThumbReady,
+              onError: handleThumbError,
+              style: {
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                display: 'block',
+                pointerEvents: 'none',
+                userSelect: 'none',
+              },
+            })
+          ) : (
+            <Image
+              key={`thumb_native_${thumbRetryKey}_${resolvedMediaUrl}`}
+              source={{ uri: resolvedMediaUrl }}
+              style={styles.mediaImage}
+              resizeMode="cover"
+              onLoad={handleThumbReady}
+              onLoadEnd={handleThumbReady}
+              onError={handleThumbError}
+            />
+          )}
+          {thumbLoading && !thumbError && !isTemp && (
             <View style={styles.mediaSpinnerOverlay} pointerEvents="none">
               <ActivityIndicator size="small" color="#fff" />
+            </View>
+          )}
+          {thumbError && !isTemp && (
+            <View style={styles.uploadingOverlay} pointerEvents="none">
+              <FontAwesome name="refresh" size={18} color="#fff" />
+              <Text style={styles.uploadingLabel}>Tap to retry</Text>
             </View>
           )}
           {isTemp && (
@@ -571,6 +634,19 @@ export const MessageBubble = React.memo(({
               </TouchableOpacity>
             )}
 
+            {onHideInGallery && isPhotoOrVideo && (!isViewOnce || savedInChat) && (
+              <TouchableOpacity
+                style={styles.actionItem}
+                onPress={() => {
+                  onHideInGallery();
+                  setShowActions(false);
+                }}
+              >
+                <FontAwesome name="eye-slash" size={16} color={COLORS.primary} />
+                <Text style={styles.actionLabel}>Hide in Gallery</Text>
+              </TouchableOpacity>
+            )}
+
             {onForward && (
               <TouchableOpacity
                 style={styles.actionItem}
@@ -630,6 +706,7 @@ export const MessageBubble = React.memo(({
           onReply={onReply}
           onReact={onReact}
           onShare={onShare}
+          onHideInGallery={onHideInGallery}
         />
       )}
     </View>
@@ -725,13 +802,13 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   mediaSpinnerOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.35)',
   },
   uploadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.58)',
@@ -753,7 +830,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   videoTint: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.28)',
   },
   videoBadgeTop: {

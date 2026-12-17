@@ -14,8 +14,24 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
-import { Video, ResizeMode } from 'expo-av';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { COLORS } from '../../theme/colors';
+import { PhotoEditorModal } from './PhotoEditorModal';
+
+const NativeVideoPreview: React.FC<{ uri: string; style: any }> = ({ uri, style }) => {
+  const player = useVideoPlayer(uri, (p) => {
+    p.loop = false;
+  });
+
+  return (
+    <VideoView
+      player={player}
+      style={style}
+      contentFit="contain"
+      nativeControls
+    />
+  );
+};
 
 export interface ComposerMediaAsset {
   id: string;
@@ -23,6 +39,7 @@ export interface ComposerMediaAsset {
   mediaType: 'photo' | 'video';
   mimeType?: string | null;
   fileName?: string | null;
+  fromCamera?: boolean;
 }
 
 interface MediaComposerModalProps {
@@ -32,6 +49,7 @@ interface MediaComposerModalProps {
   isSending?: boolean;
   onCancel: () => void;
   onRemoveAsset: (id: string) => void;
+  onUpdateAsset?: (id: string, updated: Partial<ComposerMediaAsset>) => void;
   onSend: (caption: string, isViewOnce: boolean) => void;
 }
 
@@ -42,17 +60,23 @@ export const MediaComposerModal: React.FC<MediaComposerModalProps> = ({
   isSending = false,
   onCancel,
   onRemoveAsset,
+  onUpdateAsset,
   onSend,
 }) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [caption, setCaption] = useState('');
   const [isViewOnce, setIsViewOnce] = useState(initialViewOnce);
+  const [isEditingPhoto, setIsEditingPhoto] = useState(false);
+  const [showEditPrompt, setShowEditPrompt] = useState(false);
 
   useEffect(() => {
     if (visible) {
       setSelectedIndex(0);
       setCaption('');
       setIsViewOnce(initialViewOnce);
+      setIsEditingPhoto(false);
+      const first = assets[0];
+      setShowEditPrompt(Boolean(first?.fromCamera && first?.mediaType === 'photo'));
     }
   }, [visible, initialViewOnce]);
 
@@ -65,66 +89,130 @@ export const MediaComposerModal: React.FC<MediaComposerModalProps> = ({
   if (!visible || assets.length === 0) return null;
 
   const activeAsset = assets[selectedIndex] || assets[0];
+  const canEditActive = activeAsset.mediaType === 'photo' && !isSending;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onCancel}
-      statusBarTranslucent
-    >
-      <SafeAreaView style={styles.container}>
-        {/* Top Bar */}
-        <View style={styles.topBar}>
-          <TouchableOpacity onPress={onCancel} style={styles.iconBtn} disabled={isSending}>
-            <FontAwesome name="times" size={20} color="#fff" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>
-            {assets.length > 1
-              ? `Preview (${selectedIndex + 1}/${assets.length})`
-              : activeAsset.mediaType === 'video'
-                ? 'Send Video'
-                : 'Send Photo'}
-          </Text>
-          <View style={styles.iconBtnSpacer} />
-        </View>
+    <>
+      <Modal
+        visible={visible && !isEditingPhoto}
+        transparent
+        animationType="slide"
+        onRequestClose={onCancel}
+        statusBarTranslucent
+      >
+        <SafeAreaView style={styles.container}>
+          {/* Top Bar */}
+          <View style={styles.topBar}>
+            <TouchableOpacity onPress={onCancel} style={styles.iconBtn} disabled={isSending}>
+              <FontAwesome name="times" size={20} color="#fff" />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>
+              {assets.length > 1
+                ? `Preview (${selectedIndex + 1}/${assets.length})`
+                : activeAsset.mediaType === 'video'
+                  ? 'Send Video'
+                  : 'Send Photo'}
+            </Text>
+            {canEditActive ? (
+              <TouchableOpacity
+                onPress={() => {
+                  setShowEditPrompt(false);
+                  setIsEditingPhoto(true);
+                }}
+                style={styles.editHeaderBtn}
+                activeOpacity={0.75}
+              >
+                <FontAwesome name="magic" size={14} color="#fff" />
+                <Text style={styles.editHeaderText}>Edit</Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.iconBtnSpacer} />
+            )}
+          </View>
 
-        {/* Centered Preview Stage */}
-        <View style={styles.previewStage}>
-          {activeAsset.mediaType === 'photo' ? (
-            <Image
-              source={{ uri: activeAsset.uri }}
-              style={styles.previewMedia}
-              resizeMode="contain"
-            />
-          ) : Platform.OS === 'web' ? (
-            React.createElement('video', {
-              key: activeAsset.id,
-              src: activeAsset.uri,
-              controls: true,
-              playsInline: true,
-              style: {
-                width: '100%',
-                height: '100%',
-                maxWidth: '100%',
-                maxHeight: '100%',
-                objectFit: 'contain',
-                backgroundColor: '#000',
-                display: 'block',
-                outline: 'none',
-              },
-            })
-          ) : (
-            <Video
-              key={activeAsset.id}
-              source={{ uri: activeAsset.uri }}
-              style={styles.previewMedia}
-              useNativeControls
-              resizeMode={ResizeMode.CONTAIN}
-            />
-          )}
-        </View>
+          {/* Centered Preview Stage */}
+          <View style={styles.previewStage}>
+            {activeAsset.mediaType === 'photo' ? (
+              Platform.OS === 'web' ? (
+                React.createElement('img', {
+                  key: activeAsset.uri,
+                  src: activeAsset.uri,
+                  alt: 'Photo preview',
+                  draggable: false,
+                  style: {
+                    width: '100%',
+                    height: '100%',
+                    maxWidth: '100%',
+                    maxHeight: '100%',
+                    objectFit: 'contain',
+                    display: 'block',
+                    userSelect: 'none',
+                  },
+                })
+              ) : (
+                <Image
+                  source={{ uri: activeAsset.uri }}
+                  style={styles.previewMedia}
+                  resizeMode="contain"
+                />
+              )
+            ) : Platform.OS === 'web' ? (
+              React.createElement('video', {
+                key: activeAsset.id,
+                src: activeAsset.uri,
+                controls: true,
+                playsInline: true,
+                style: {
+                  width: '100%',
+                  height: '100%',
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  objectFit: 'contain',
+                  backgroundColor: '#000',
+                  display: 'block',
+                  outline: 'none',
+                },
+              })
+            ) : (
+              <NativeVideoPreview
+                key={activeAsset.id}
+                uri={activeAsset.uri}
+                style={styles.previewMedia}
+              />
+            )}
+
+            {/* Post-capture "Ask for editing" prompt (WhatsApp / Snapchat / Instagram style) */}
+            {showEditPrompt && canEditActive && (
+              <View style={styles.editPromptBanner}>
+                <View style={styles.editPromptInfo}>
+                  <FontAwesome name="magic" size={15} color={COLORS.primary} />
+                  <Text style={styles.editPromptText}>
+                    Edit photo before sending? (Crop, Filters, Draw, Text, Stickers)
+                  </Text>
+                </View>
+                <View style={styles.editPromptActions}>
+                  <TouchableOpacity
+                    style={styles.editPromptPrimaryBtn}
+                    onPress={() => {
+                      setShowEditPrompt(false);
+                      setIsEditingPhoto(true);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <FontAwesome name="pencil" size={12} color="#fff" />
+                    <Text style={styles.editPromptPrimaryText}>Edit Photo</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.editPromptSkipBtn}
+                    onPress={() => setShowEditPrompt(false)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.editPromptSkipText}>Send As Is</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
 
         {/* Bottom Thumbnails + Caption + Send Bar */}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -215,6 +303,24 @@ export const MediaComposerModal: React.FC<MediaComposerModalProps> = ({
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
+
+    <PhotoEditorModal
+      visible={visible && isEditingPhoto && activeAsset.mediaType === 'photo'}
+      uri={activeAsset.uri}
+      mimeType={activeAsset.mimeType}
+      fileName={activeAsset.fileName}
+      onCancel={() => setIsEditingPhoto(false)}
+      onSave={(edited) => {
+        onUpdateAsset?.(activeAsset.id, {
+          uri: edited.uri,
+          mimeType: edited.mimeType,
+          fileName: edited.fileName,
+        });
+        setIsEditingPhoto(false);
+        setShowEditPrompt(false);
+      }}
+    />
+  </>
   );
 };
 
@@ -246,6 +352,22 @@ const styles = StyleSheet.create({
   iconBtnSpacer: {
     width: 38,
   },
+  editHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 79, 139, 0.24)',
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 18,
+  },
+  editHeaderText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   headerTitle: {
     color: '#fff',
     fontSize: 16,
@@ -258,10 +380,64 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#050507',
     overflow: 'hidden',
+    position: 'relative',
   },
   previewMedia: {
     width: '100%',
     height: '100%',
+  },
+  editPromptBanner: {
+    position: 'absolute',
+    bottom: 14,
+    left: 14,
+    right: 14,
+    backgroundColor: 'rgba(18, 18, 26, 0.92)',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 79, 139, 0.35)',
+    gap: 10,
+  },
+  editPromptInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  editPromptText: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  editPromptActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  editPromptPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  editPromptPrimaryText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  editPromptSkipBtn: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  editPromptSkipText: {
+    color: '#ddd',
+    fontSize: 12,
+    fontWeight: '600',
   },
   bottomPanel: {
     paddingHorizontal: 14,

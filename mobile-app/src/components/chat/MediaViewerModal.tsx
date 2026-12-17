@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -14,9 +14,39 @@ import {
   SafeAreaView,
 } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
-import { Video, ResizeMode } from 'expo-av';
+import { useEventListener } from 'expo';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import Toast from 'react-native-toast-message';
 import { COLORS } from '../../theme/colors';
+
+const NativeVideoPlayer: React.FC<{
+  uri: string;
+  style: any;
+  onReady: () => void;
+  onError: () => void;
+}> = ({ uri, style, onReady, onError }) => {
+  const player = useVideoPlayer(uri, (p) => {
+    p.play();
+  });
+
+  useEventListener(player, 'statusChange', ({ status }) => {
+    if (status === 'readyToPlay') {
+      onReady();
+    } else if (status === 'error') {
+      onError();
+    }
+  });
+
+  return (
+    <VideoView
+      player={player}
+      style={style}
+      contentFit="contain"
+      nativeControls
+      onFirstFrameRender={onReady}
+    />
+  );
+};
 
 const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
 
@@ -42,6 +72,7 @@ interface MediaViewerModalProps {
   onReply?: () => void;
   onReact?: (emoji: string) => void;
   onShare?: () => void;
+  onHideInGallery?: () => void;
 }
 
 export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
@@ -59,18 +90,47 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   onReply,
   onReact,
   onShare,
+  onHideInGallery,
 }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  useEffect(() => {
+  const resetToken = visible ? `${mediaType}|${mediaUrl || ''}|${retryKey}` : '';
+  const [prevResetToken, setPrevResetToken] = useState(resetToken);
+
+  if (resetToken !== prevResetToken) {
+    setPrevResetToken(resetToken);
     if (visible) {
       setIsLoading(true);
       setHasError(false);
     }
-  }, [visible, mediaUrl, retryKey]);
+  }
+
+  const handleMediaReady = useCallback(() => {
+    setIsLoading(false);
+    setHasError(false);
+  }, []);
+
+  const handleMediaError = useCallback(() => {
+    setIsLoading(false);
+    setHasError(true);
+  }, []);
+
+  const handleWebImgRef = useCallback((el: any) => {
+    if (el && el.complete && el.naturalWidth > 0) {
+      setIsLoading(false);
+      setHasError(false);
+    }
+  }, []);
+
+  const handleWebVideoRef = useCallback((el: any) => {
+    if (el && el.readyState >= 2) {
+      setIsLoading(false);
+      setHasError(false);
+    }
+  }, []);
 
   if (!mediaUrl) return null;
 
@@ -194,40 +254,50 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
         {/* Centered Full-Bleed Media Stage */}
         <View style={styles.mediaStage}>
-          {mediaType === 'photo' ? (
-            <Image
-              key={`img_${retryKey}`}
-              source={{ uri: mediaUrl }}
-              style={styles.fullMedia}
-              resizeMode="contain"
-              onLoadStart={() => {
-                setIsLoading(true);
-                setHasError(false);
-              }}
-              onLoadEnd={() => setIsLoading(false)}
-              onError={() => {
-                setIsLoading(false);
-                setHasError(true);
-              }}
-            />
-          ) : Platform.OS === 'web' ? (
+          {visible && mediaType === 'photo' ? (
+            Platform.OS === 'web' ? (
+              React.createElement('img', {
+                key: `img_web_${retryKey}_${mediaUrl}`,
+                ref: handleWebImgRef,
+                src: mediaUrl,
+                alt: customCaption || 'Photo',
+                draggable: false,
+                onLoad: handleMediaReady,
+                onError: handleMediaError,
+                style: {
+                  width: '100%',
+                  height: '100%',
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  objectFit: 'contain',
+                  display: 'block',
+                  userSelect: 'none',
+                },
+              })
+            ) : (
+              <Image
+                key={`img_native_${retryKey}_${mediaUrl}`}
+                source={{ uri: mediaUrl }}
+                style={styles.fullMedia}
+                resizeMode="contain"
+                onLoad={handleMediaReady}
+                onLoadEnd={handleMediaReady}
+                onError={handleMediaError}
+              />
+            )
+          ) : visible && Platform.OS === 'web' ? (
             React.createElement('video', {
-              key: `vid_web_${retryKey}`,
+              key: `vid_web_${retryKey}_${mediaUrl}`,
+              ref: handleWebVideoRef,
               src: mediaUrl,
               controls: true,
               autoPlay: true,
               playsInline: true,
               controlsList: isViewOnce ? 'nodownload' : undefined,
-              onLoadStart: () => {
-                setIsLoading(true);
-                setHasError(false);
-              },
-              onCanPlay: () => setIsLoading(false),
-              onLoadedData: () => setIsLoading(false),
-              onError: () => {
-                setIsLoading(false);
-                setHasError(true);
-              },
+              onCanPlay: handleMediaReady,
+              onLoadedData: handleMediaReady,
+              onLoadedMetadata: handleMediaReady,
+              onError: handleMediaError,
               style: {
                 width: '100%',
                 height: '100%',
@@ -239,26 +309,15 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 outline: 'none',
               },
             })
-          ) : (
-            <Video
-              key={`vid_native_${retryKey}`}
-              source={{ uri: mediaUrl }}
+          ) : visible ? (
+            <NativeVideoPlayer
+              key={`vid_native_${retryKey}_${mediaUrl}`}
+              uri={mediaUrl}
               style={styles.fullMedia}
-              useNativeControls
-              resizeMode={ResizeMode.CONTAIN}
-              shouldPlay
-              onLoadStart={() => {
-                setIsLoading(true);
-                setHasError(false);
-              }}
-              onReadyForDisplay={() => setIsLoading(false)}
-              onLoad={() => setIsLoading(false)}
-              onError={() => {
-                setIsLoading(false);
-                setHasError(true);
-              }}
+              onReady={handleMediaReady}
+              onError={handleMediaError}
             />
-          )}
+          ) : null}
 
           {isLoading && !hasError && (
             <View style={styles.loadingOverlay} pointerEvents="none">
@@ -333,6 +392,18 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               >
                 <FontAwesome name="bookmark" size={14} color="#fff" />
                 <Text style={styles.actionPillText}>Save in Chat</Text>
+              </TouchableOpacity>
+            )}
+
+            {!isViewOnce && onHideInGallery && (
+              <TouchableOpacity
+                style={styles.actionPill}
+                onPress={() => {
+                  onHideInGallery();
+                }}
+              >
+                <FontAwesome name="eye-slash" size={14} color={COLORS.primary} />
+                <Text style={styles.actionPillText}>Hide in Gallery</Text>
               </TouchableOpacity>
             )}
 

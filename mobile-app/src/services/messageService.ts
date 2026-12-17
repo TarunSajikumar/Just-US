@@ -306,8 +306,15 @@ export const messageService = {
    * POST /api/messages/:messageId/forward
    * Forwards a message to another user.
    */
-  forwardMessage: async (messageId: string, targetUserId: string): Promise<void> => {
-    await api.post(`/messages/${messageId}/forward`, { targetUserId });
+  forwardMessage: async (messageId: string, targetUserId: string): Promise<ChatMessage | null> => {
+    const response = await api.post(`/messages/${messageId}/forward`, { targetUserId });
+    const raw = response.data?.message;
+    if (!raw) return null;
+    return {
+      ...raw,
+      id: String(raw.id || raw._id || ''),
+      created_at: raw.created_at || raw.createdAt || new Date().toISOString(),
+    };
   },
 
   /**

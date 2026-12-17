@@ -9,6 +9,7 @@ buildscript {
     classpath('com.android.tools.build:gradle')
     classpath('com.facebook.react:react-native-gradle-plugin')
     classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
+    classpath('com.google.gms:google-services:4.4.4')
   }
 }
 
@@ -20,24 +21,39 @@ allprojects {
   }
 }
 
+subprojects {
+  def limitNativeJobs = rootProject.hasProperty('singleCoreNativeBuild')
+  def useShortNativeDir = rootProject.hasProperty('shortNativeBuild')
+  def safeModuleName = project.path.replace(':', '_').replaceAll('^_+', '')
+  def shortStagingDir = new File(System.getProperty('java.io.tmpdir'), "jcxx/${safeModuleName}")
+
+  ['com.android.application', 'com.android.library'].each { androidPluginId ->
+    project.plugins.withId(androidPluginId) {
+      project.android {
+        compileOptions {
+          sourceCompatibility JavaVersion.VERSION_17
+          targetCompatibility JavaVersion.VERSION_17
+        }
+        if (useShortNativeDir) {
+          externalNativeBuild {
+            cmake {
+              buildStagingDirectory shortStagingDir
+            }
+          }
+        }
+        if (limitNativeJobs) {
+          defaultConfig {
+            externalNativeBuild {
+              cmake {
+                arguments "-DCMAKE_JOB_POOLS=compile=1;link=1", "-DCMAKE_JOB_POOL_COMPILE=compile", "-DCMAKE_JOB_POOL_LINK=link"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
-
-allprojects {
-    project.plugins.withId('com.android.application') {
-        project.android {
-            compileOptions {
-                sourceCompatibility JavaVersion.VERSION_17
-                targetCompatibility JavaVersion.VERSION_17
-            }
-        }
-    }
-    project.plugins.withId('com.android.library') {
-        project.android {
-            compileOptions {
-                sourceCompatibility JavaVersion.VERSION_17
-                targetCompatibility JavaVersion.VERSION_17
-            }
-        }
-    }
-}
