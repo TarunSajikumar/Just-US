@@ -38,7 +38,7 @@ jobs:
       - name: Create Env File
         working-directory: ./mobile-app
         run: |
-          echo "EXPO_PUBLIC_API_URL=https://justus-9wqw.onrender.com/api" > .env
+          echo "EXPO_PUBLIC_API_URL=https://just-us-m04s.onrender.com/api" > .env
           echo "EXPO_PUBLIC_API_URL_DEV=http://192.168.100.82:5000/api" >> .env
 
       - name: Setup Expo and Prebuild Android
