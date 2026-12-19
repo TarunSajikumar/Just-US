@@ -14,6 +14,8 @@ import { FontAwesome } from '@expo/vector-icons';
 import { COLORS } from '../../theme/colors';
 import { resolveMediaUrl } from '../../services/messageService';
 import { MediaViewerModal } from './MediaViewerModal';
+import { InChatGameCard } from './games/InChatGameCard';
+import type { ChatGameData } from './games/gameTypes';
 import Animated, { FadeInRight, FadeInLeft } from 'react-native-reanimated';
 
 interface MessageBubbleProps {
@@ -58,6 +60,8 @@ interface MessageBubbleProps {
   onViewOnceOpened?: () => void;
   onSaveInChat?: () => void;
   onHideInGallery?: () => void;
+  gameData?: ChatGameData | null;
+  onOpenGame?: (gameData: ChatGameData) => void;
 }
 
 const EMOJI_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
@@ -110,6 +114,8 @@ export const MessageBubble = React.memo(({
   onViewOnceOpened,
   onSaveInChat,
   onHideInGallery,
+  gameData,
+  onOpenGame,
 }: MessageBubbleProps) => {
   const [showActions, setShowActions] = useState(false);
   const [viewerVisible, setViewerVisible] = useState(false);
@@ -478,8 +484,22 @@ export const MessageBubble = React.memo(({
           </TouchableOpacity>
         )}
 
-        {/* Message text / custom media caption */}
-        {text &&
+        {/* Interactive In-Chat Game Card or Text/Caption */}
+        {gameData ? (
+          <InChatGameCard
+            gameData={gameData}
+            isMe={isMe}
+            partnerName={senderName}
+            onPress={() => {
+              if (isSelectionMode) {
+                onSelect?.();
+              } else {
+                onOpenGame?.(gameData);
+              }
+            }}
+            onLongPress={handleLongPress}
+          />
+        ) : text &&
         !resolvedIsVoice &&
         mediaType !== 'document' &&
         (!isPhotoOrVideo || hasCustomCaption) ? (
@@ -593,7 +613,7 @@ export const MessageBubble = React.memo(({
               </TouchableOpacity>
             )}
 
-            {isMe && onEdit && text && !resolvedIsVoice && mediaType !== 'document' && !isPhotoOrVideo && (
+            {isMe && onEdit && text && !gameData && !resolvedIsVoice && mediaType !== 'document' && !isPhotoOrVideo && (
               <TouchableOpacity
                 style={styles.actionItem}
                 onPress={() => {

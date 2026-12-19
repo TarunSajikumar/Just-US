@@ -5,6 +5,33 @@ import Message from "../models/Message";
 import { AuthRequest } from "../middleware/auth.middleware";
 import { getIO } from "../sockets";
 
+const serializeMessage = (m: any, userId: string, forceSaved?: boolean) => ({
+  id: m._id,
+  sender_id: m.sender_id,
+  receiver_id: m.receiver_id,
+  message: m.message,
+  read: m.read,
+  status: m.status || 'sent',
+  media_url: m.media_url || null,
+  media_type: m.media_type || null,
+  reaction: m.reaction || null,
+  reply_to: m.reply_to || null,
+  is_voice: m.is_voice || false,
+  voice_duration: m.voice_duration || 0,
+  is_pinned: m.is_pinned || false,
+  is_view_once: m.is_view_once || false,
+  is_viewed: m.is_viewed || false,
+  is_played: m.is_played || false,
+  saved_in_chat: m.saved_in_chat || false,
+  is_saved:
+    typeof forceSaved === 'boolean'
+      ? forceSaved
+      : m.is_saved_by?.some((id: any) => id.toString() === userId.toString()) || false,
+  is_edited: m.is_edited || false,
+  game_data: m.game_data || null,
+  created_at: m.createdAt,
+});
+
 /**
  * GET /api/messages/:partnerId
  * Returns paginated chat history between the current user and their partner.
@@ -54,28 +81,7 @@ export const getMessages = async (req: AuthRequest, res: Response) => {
     }
 
     return res.json({
-      messages: messages.reverse().map((m: any) => ({
-        id: m._id,
-        sender_id: m.sender_id,
-        receiver_id: m.receiver_id,
-        message: m.message,
-        read: m.read,
-        status: m.status || 'sent',
-        media_url: m.media_url || null,
-        media_type: m.media_type || null,
-        reaction: m.reaction || null,
-        reply_to: m.reply_to || null,
-        is_voice: m.is_voice || false,
-        voice_duration: m.voice_duration || 0,
-        is_pinned: m.is_pinned || false,
-        is_view_once: m.is_view_once || false,
-        is_viewed: m.is_viewed || false,
-        is_played: m.is_played || false,
-        saved_in_chat: m.saved_in_chat || false,
-        is_saved: m.is_saved_by?.some((id: any) => id.toString() === userId.toString()) || false,
-        is_edited: m.is_edited || false,
-        created_at: m.createdAt,
-      })),
+      messages: messages.reverse().map((m: any) => serializeMessage(m, userId)),
     });
   } catch (error) {
     console.error("getMessages error:", error);
@@ -90,11 +96,14 @@ export const getMessages = async (req: AuthRequest, res: Response) => {
  */
 export const createMessage = async (req: AuthRequest, res: Response) => {
   const userId = req.userId!;
-  const { partnerId, message, reply_to } = req.body;
+  const { partnerId, message, reply_to, game_data } = req.body;
 
   if (!partnerId || !mongoose.Types.ObjectId.isValid(partnerId) || !message?.trim()) {
     return res.status(400).json({ message: "Valid partnerId and message are required" });
   }
+
+  const sanitizedGameData =
+    game_data && typeof game_data === 'object' && !Array.isArray(game_data) ? game_data : null;
 
   try {
     const io = getIO();
@@ -114,23 +123,13 @@ export const createMessage = async (req: AuthRequest, res: Response) => {
       receiver_id: partnerObjectId,
       message: message.trim(),
       reply_to: reply_to || null,
+      game_data: sanitizedGameData,
       status: status as any,
     });
 
     const payload = {
-      id: newMessage._id,
-      sender_id: newMessage.sender_id,
-      receiver_id: newMessage.receiver_id,
-      message: newMessage.message,
-      read: newMessage.read,
-      status: status,
-      reply_to: newMessage.reply_to || null,
-      is_voice: newMessage.is_voice || false,
-      voice_duration: newMessage.voice_duration || 0,
-      is_pinned: newMessage.is_pinned || false,
-      is_saved: false,
-      is_edited: false,
-      created_at: newMessage.createdAt,
+      ...serializeMessage(newMessage, userId, false),
+      status,
     };
 
     // Push directly to partner's personal socket room for minimal latency
@@ -450,28 +449,7 @@ export const getPinnedMessages = async (req: AuthRequest, res: Response) => {
       deleted_by: { $ne: userObjectId }
     }).sort({ createdAt: -1 });
 
-    return res.json(messages.map((m: any) => ({
-      id: m._id,
-      sender_id: m.sender_id,
-      receiver_id: m.receiver_id,
-      message: m.message,
-      read: m.read,
-      status: m.status || 'sent',
-      media_url: m.media_url || null,
-      media_type: m.media_type || null,
-      reaction: m.reaction || null,
-      reply_to: m.reply_to || null,
-      is_voice: m.is_voice || false,
-      voice_duration: m.voice_duration || 0,
-      is_pinned: m.is_pinned || false,
-      is_view_once: m.is_view_once || false,
-      is_viewed: m.is_viewed || false,
-      is_played: m.is_played || false,
-      saved_in_chat: m.saved_in_chat || false,
-      is_saved: m.is_saved_by?.some((id: any) => id.toString() === userId.toString()) || false,
-      is_edited: m.is_edited || false,
-      created_at: m.createdAt,
-    })));
+    return res.json(messages.map((m: any) => serializeMessage(m, userId)));
   } catch (error) {
     console.error("getPinnedMessages error:", error);
     return res.status(500).json({ message: "Failed to fetch pinned messages" });
@@ -545,28 +523,7 @@ export const getSavedMessages = async (req: AuthRequest, res: Response) => {
       deleted_by: { $ne: userObjectId }
     }).sort({ createdAt: -1 });
 
-    return res.json(messages.map((m: any) => ({
-      id: m._id,
-      sender_id: m.sender_id,
-      receiver_id: m.receiver_id,
-      message: m.message,
-      read: m.read,
-      status: m.status || 'sent',
-      media_url: m.media_url || null,
-      media_type: m.media_type || null,
-      reaction: m.reaction || null,
-      reply_to: m.reply_to || null,
-      is_voice: m.is_voice || false,
-      voice_duration: m.voice_duration || 0,
-      is_pinned: m.is_pinned || false,
-      is_view_once: m.is_view_once || false,
-      is_viewed: m.is_viewed || false,
-      is_played: m.is_played || false,
-      saved_in_chat: m.saved_in_chat || false,
-      is_saved: true,
-      is_edited: m.is_edited || false,
-      created_at: m.createdAt,
-    })));
+    return res.json(messages.map((m: any) => serializeMessage(m, userId, true)));
   } catch (error) {
     console.error("getSavedMessages error:", error);
     return res.status(500).json({ message: "Failed to fetch saved messages" });

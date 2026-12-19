@@ -84,7 +84,7 @@ export const ChatProfileModal: React.FC<ChatProfileModalProps> = ({
               <FontAwesome name="gamepad" size={24} color="#fff" />
               <View style={styles.gameBannerText}>
                 <Text style={styles.gameBannerTitle}>Couple Mini Games</Text>
-                <Text style={styles.gameBannerSub}>Play Truth or Dare, Quiz & Tic-Tac-Toe!</Text>
+                <Text style={styles.gameBannerSub}>Truth or Dare, Story Builder, Guess My Drawing &amp; more!</Text>
               </View>
               <FontAwesome name="chevron-right" size={14} color="#fff" />
             </TouchableOpacity>

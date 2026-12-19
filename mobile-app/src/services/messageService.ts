@@ -1,5 +1,6 @@
 import { api, BASE_URL } from './api';
 import { Platform } from 'react-native';
+import type { ChatGameData } from '../components/chat/games/gameTypes';
 
 const MEDIA_UPLOAD_TIMEOUT = 120000; // 2 minutes for large video/audio uploads
 
@@ -126,6 +127,7 @@ export interface ChatMessage {
   is_viewed?: boolean;
   is_played?: boolean;
   saved_in_chat?: boolean;
+  game_data?: ChatGameData | null;
 }
 
 export const messageService = {
@@ -147,12 +149,14 @@ export const messageService = {
   sendMessage: async (
     partnerId: string,
     message: string,
-    replyToId?: string | null
+    replyToId?: string | null,
+    gameData?: ChatGameData | null
   ): Promise<ChatMessage> => {
     const response = await api.post('/messages', {
       partnerId,
       message,
       reply_to: replyToId || null,
+      ...(gameData ? { game_data: gameData } : {}),
     });
     return response.data.message;
   },

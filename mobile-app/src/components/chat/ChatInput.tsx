@@ -23,6 +23,7 @@ interface ChatInputProps {
   voiceRecorder?: React.ReactNode;
   isViewOnceMode?: boolean;
   onToggleViewOnce?: () => void;
+  onOpenMiniGames?: () => void;
 }
 
 export const ChatInput = ({
@@ -36,6 +37,7 @@ export const ChatInput = ({
   voiceRecorder,
   isViewOnceMode = false,
   onToggleViewOnce,
+  onOpenMiniGames,
 }: ChatInputProps) => {
   const [text, setText] = useState('');
   const [showAttachSheet, setShowAttachSheet] = useState(false);
@@ -244,6 +246,21 @@ export const ChatInput = ({
                   <Text style={styles.sheetLabel}>
                     {isViewOnceMode ? 'View Once: ON' : 'View Once'}
                   </Text>
+                </TouchableOpacity>
+              )}
+
+              {onOpenMiniGames && (
+                <TouchableOpacity
+                  style={styles.sheetOption}
+                  onPress={() => {
+                    setShowAttachSheet(false);
+                    onOpenMiniGames();
+                  }}
+                >
+                  <View style={[styles.sheetIconCircle, { backgroundColor: 'rgba(16, 185, 129, 0.18)', borderColor: '#10B981' }]}>
+                    <FontAwesome name="gamepad" size={20} color="#34D399" />
+                  </View>
+                  <Text style={styles.sheetLabel}>Chat Games</Text>
                 </TouchableOpacity>
               )}
             </View>

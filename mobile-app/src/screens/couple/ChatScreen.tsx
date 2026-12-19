@@ -28,6 +28,7 @@ import { MediaComposerModal, ComposerMediaAsset } from '../../components/chat/Me
 import { CameraCaptureModal } from '../../components/chat/CameraCaptureModal';
 import { CollectionModal } from '../../components/chat/CollectionModal';
 import { CoupleMiniGamesModal } from '../../components/chat/CoupleMiniGamesModal';
+import type { ChatGameData, GameLaunchContext, GameTab } from '../../components/chat/games/gameTypes';
 import { ChatProfileModal } from '../../components/chat/ChatProfileModal';
 import { ThumbKissModal } from '../../components/ThumbKissModal';
 import { StreakModal } from '../../components/StreakModal';
@@ -311,6 +312,8 @@ export default function ChatScreen({ navigation }: any) {
   const [isStreakVisible, setIsStreakVisible] = useState(false);
   const [incomingGameMove, setIncomingGameMove] = useState<any>(null);
   const [gameTurnBanner, setGameTurnBanner] = useState<string | null>(null);
+  const [gameTurnTab, setGameTurnTab] = useState<GameTab>('menu');
+  const [gameLaunchContext, setGameLaunchContext] = useState<(GameLaunchContext & { nonce: number }) | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [newMessagesBelow, setNewMessagesBelow] = useState(0);
 
@@ -560,6 +563,7 @@ export default function ChatScreen({ navigation }: any) {
             is_viewed: incomingMessage.is_viewed || false,
             is_played: incomingMessage.is_played || false,
             saved_in_chat: incomingMessage.saved_in_chat || false,
+            game_data: incomingMessage.game_data || null,
           };
           return [...messagesArray, msg];
         });
@@ -721,21 +725,72 @@ export default function ChatScreen({ navigation }: any) {
       // Live game moves & turn notifications
       socketService.onGameMove((moveData) => {
         if (!isMounted.current) return;
-        setIncomingGameMove(moveData);
+        setIncomingGameMove({ ...moveData, _ts: Date.now() });
         if (!isMiniGamesVisibleRef.current) {
           const pName = partner?.name || 'Partner';
-          const bannerLabel =
-            moveData.gameType === 'tictactoe'
-              ? moveData.gameState?.newWinner
+          let bannerLabel = `🎮 ${pName} invited you to play! Tap to join`;
+          let targetTab: GameTab = 'menu';
+
+          switch (moveData.gameType) {
+            case 'truth_dare_choice':
+              bannerLabel = `🎲 ${pName} asks: Truth or Dare? Tap to pick!`;
+              targetTab = 'truth_dare';
+              break;
+            case 'truth_dare_ask': {
+              const round = moveData.gameState?.round;
+              const myUid = String(user?.id || user?._id || '');
+              if (round && String(round.askedBy) === myUid) {
+                bannerLabel = `🎲 ${pName} picked ${round.mode}! Waiting for their reply`;
+              } else {
+                bannerLabel = `😄 ${pName} sent a ${round?.mode || moveData.gameState?.promptType || 'Truth/Dare'}! Tap to reply`;
+              }
+              targetTab = 'truth_dare';
+              break;
+            }
+            case 'truth_dare_answer':
+              bannerLabel = `💬 ${pName} replied in Truth or Dare! Tap to view`;
+              targetTab = 'truth_dare';
+              break;
+            case 'story_builder_turn':
+              bannerLabel = `📖 ${pName} continued Story Builder! Your turn to write`;
+              targetTab = 'story_builder';
+              break;
+            case 'story_builder_finish':
+              bannerLabel = `📖✨ ${pName} finished your Story Builder story! Tap to read`;
+              targetTab = 'story_builder';
+              break;
+            case 'guess_drawing_challenge':
+              bannerLabel = `🎨 ${pName} described a drawing! Tap to recreate it`;
+              targetTab = 'guess_drawing';
+              break;
+            case 'guess_drawing_reveal':
+              bannerLabel = `🎨🎉 ${pName} recreated your drawing! Tap for the reveal`;
+              targetTab = 'guess_drawing';
+              break;
+            case 'guess_drawing_react':
+              bannerLabel = `🎨 ${pName} reacted (${moveData.gameState?.reactionTag || '✨'}) to your drawing!`;
+              targetTab = 'guess_drawing';
+              break;
+            case 'tictactoe':
+              bannerLabel = moveData.gameState?.newWinner
                 ? `🏆 Tic-Tac-Toe finished! Tap to view`
-                : `🎮 ${pName} played in Tic-Tac-Toe — Your turn!`
-              : moveData.gameType === 'quiz_ask'
-                ? `❓ ${pName} asked you a Quiz question! Tap to answer`
-                : moveData.gameType === 'quiz_answer'
-                  ? `💡 ${pName} answered your Quiz question!`
-                  : moveData.gameType === 'truth_dare_ask'
-                    ? `🔥 ${pName} sent you a ${moveData.gameState?.promptType || 'Truth/Dare'}! Tap to reply`
-                    : `🎮 ${pName} invited you to play! Tap to join`;
+                : `🎮 ${pName} played in Tic-Tac-Toe — Your turn!`;
+              targetTab = 'tictactoe';
+              break;
+            case 'quiz_ask':
+              bannerLabel = `❓ ${pName} asked you a Quiz question! Tap to answer`;
+              targetTab = 'quiz';
+              break;
+            case 'quiz_answer':
+              bannerLabel = `💡 ${pName} answered your Quiz question!`;
+              targetTab = 'quiz';
+              break;
+            case 'game_invite':
+              targetTab = moveData.gameState?.game || 'menu';
+              break;
+          }
+
+          setGameTurnTab(targetTab);
           setGameTurnBanner(bannerLabel);
         }
       });
@@ -764,9 +819,15 @@ export default function ChatScreen({ navigation }: any) {
     };
   }, [partnerId, user?.id, user?._id, partner?.id, partner?._id, partner?.name, loadUnreadCount, scrollToBottom]);
 
+  const openMiniGames = useCallback((tab: GameTab = 'menu', gameData?: ChatGameData) => {
+    setGameLaunchContext({ tab, gameData, nonce: Date.now() });
+    setGameTurnBanner(null);
+    setIsMiniGamesVisible(true);
+  }, []);
+
   // ─── Send Message (Non-blocking instant optimistic UI) ─────────────────────
   const handleSend = useCallback(
-    async (text: string) => {
+    async (text: string, gameData?: ChatGameData | null) => {
       if (!partnerId || !text.trim()) return;
 
       const trimmedText = text.trim();
@@ -782,6 +843,7 @@ export default function ChatScreen({ navigation }: any) {
         created_at: new Date().toISOString(),
         status: 'sent',
         reply_to: replyRef?.message || null,
+        game_data: gameData || null,
         isTemp: true,
       };
 
@@ -789,8 +851,8 @@ export default function ChatScreen({ navigation }: any) {
       setReplyToMessage(null);
       scrollToBottom(true);
 
-      // Only show Love Blast overlay on heart/love messages so normal typing stays snappy
-      if (/[❤️💖💕💘😍]|love/i.test(trimmedText)) {
+      // Only show Love Blast overlay on normal heart/love messages so games & typing stay snappy
+      if (!gameData && /[❤️💖💕💘😍]|love/i.test(trimmedText)) {
         setShowLoveBlast(true);
         setTimeout(() => {
           if (isMounted.current) setShowLoveBlast(false);
@@ -801,7 +863,8 @@ export default function ChatScreen({ navigation }: any) {
         const saved = await messageService.sendMessage(
           partnerId,
           trimmedText,
-          replyRef?.id
+          replyRef?.id,
+          gameData
         );
         if (isMounted.current) {
           setMessages((prev) =>
@@ -1602,6 +1665,8 @@ export default function ChatScreen({ navigation }: any) {
             isViewed={item.is_viewed}
             isPlayed={item.is_played}
             savedInChat={item.saved_in_chat}
+            gameData={item.game_data}
+            onOpenGame={(gd) => openMiniGames(gd.game, gd)}
             onViewOnceOpened={() => handleViewOnceOpened(item.id)}
             onSaveInChat={() => handleSaveInChat(item.id)}
             onPlayVoice={() => {
@@ -1658,6 +1723,7 @@ export default function ChatScreen({ navigation }: any) {
       handleViewOnceOpened,
       handleSaveInChat,
       handleVoicePlayed,
+      openMiniGames,
     ]
   );
 
@@ -1705,7 +1771,7 @@ export default function ChatScreen({ navigation }: any) {
         selectedCount={selectedMessages.length}
         onDeleteSelected={handleDeleteSelected}
         onProfilePress={() => setIsProfileModalVisible(true)}
-        onOpenMiniGames={() => setIsMiniGamesVisible(true)}
+        onOpenMiniGames={() => openMiniGames('menu')}
       />
 
       {isSelectionMode && selectedMessages.length > 0 && (
@@ -1725,10 +1791,7 @@ export default function ChatScreen({ navigation }: any) {
       {gameTurnBanner && (
         <TouchableOpacity
           style={styles.gameTurnBanner}
-          onPress={() => {
-            setGameTurnBanner(null);
-            setIsMiniGamesVisible(true);
-          }}
+          onPress={() => openMiniGames(gameTurnTab)}
         >
           <Text style={styles.gameTurnBannerText} numberOfLines={1}>
             {gameTurnBanner}
@@ -1892,6 +1955,7 @@ export default function ChatScreen({ navigation }: any) {
           isSending={isSending}
           isViewOnceMode={isViewOnceMode}
           onToggleViewOnce={() => setIsViewOnceMode((prev) => !prev)}
+          onOpenMiniGames={() => openMiniGames('menu')}
           voiceRecorder={<VoiceRecorder onSendVoice={handleSendVoice} />}
         />
         {!isKeyboardOpen && (
@@ -2134,9 +2198,11 @@ export default function ChatScreen({ navigation }: any) {
         partnerId={partnerId}
         currentUserId={user?.id || user?._id || ''}
         currentUserName={user?.name || 'Me'}
-        onSendGameMessage={(msg) => handleSend(msg)}
+        onSendGameMessage={(msg, gameData) => handleSend(msg, gameData)}
         socketGameMove={(gameType, gameState) => partnerId && socketService.sendGameMove(partnerId, gameType, gameState)}
         incomingGameMove={incomingGameMove}
+        messages={messages}
+        launchContext={gameLaunchContext}
         onOpenQuestionPacks={() => navigation.navigate('QuestionPacks')}
         onOpenThumbKiss={() => setIsThumbKissVisible(true)}
         onOpenStreak={() => setIsStreakVisible(true)}
@@ -2151,7 +2217,7 @@ export default function ChatScreen({ navigation }: any) {
         isOnline={isPartnerOnline}
         lastSeen={partnerLastSeen || partner?.lastSeen}
         messages={messages}
-        onOpenMiniGames={() => setIsMiniGamesVisible(true)}
+        onOpenMiniGames={() => openMiniGames('menu')}
       />
 
       {/* ─── Thumb Kiss Modal ───────────────────────────────────── */}
@@ -2167,7 +2233,7 @@ export default function ChatScreen({ navigation }: any) {
       <StreakModal
         visible={isStreakVisible}
         onClose={() => setIsStreakVisible(false)}
-        onStartActivity={() => setIsMiniGamesVisible(true)}
+        onStartActivity={() => openMiniGames('menu')}
       />
     </View>
   );
